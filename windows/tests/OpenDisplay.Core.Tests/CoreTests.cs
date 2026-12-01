@@ -1,11 +1,15 @@
 using OpenDisplay.Core;
 using Xunit;
+using static OpenDisplay.Core.Tests.Fixtures;
 
 namespace OpenDisplay.Core.Tests;
 
 /// <summary>The real EDID of an ASUS VG27AQE5A (2560 × 1440, 144 Hz), read on a Mac.</summary>
 internal static class Fixtures
 {
+    /// <summary>Reference values are given to 4 decimals, so they match to within 0.0001.</summary>
+    public const double Close = 1e-4;
+
     public const string AsusEdidHex =
         "00ffffffffffff0006b320aa0101010121230103803c22782a7435ae5046a4250a5054254a008140818081c0a940d1c0010101010101565e00a0a0a029503020350055502100001a000000fd0030901ee63c000a202020202020000000fc005647323741514535410a202020000000ff0057314c4d54463137353133300a0179";
 
@@ -22,10 +26,10 @@ public class EdidTests
         Assert.Equal(0xAA20, e.ProductCode);
         Assert.Equal("VG27AQE5A", e.Name);
         Assert.Equal((2560, 1440), (e.NativeWidth, e.NativeHeight));
-        Assert.Equal(0.6807, e.Red.X, 3);
-        Assert.Equal(0.3154, e.Red.Y, 3);
-        Assert.Equal(0.6406, e.Green.Y, 3);
-        Assert.Equal(0.3135, e.White.X, 3);
+        Assert.Equal(0.6807, e.Red.X, Close);
+        Assert.Equal(0.3154, e.Red.Y, Close);
+        Assert.Equal(0.6406, e.Green.Y, Close);
+        Assert.Equal(0.3135, e.White.X, Close);
         Assert.Equal(2.2, e.Gamma, 3);
         Assert.True(e.IsWiderThanSrgb);
     }
@@ -53,15 +57,15 @@ public class DisplayProfileTests
         var (rx, ry) = Xy(c.Red);
         var (gx, gy) = Xy(c.Green);
         var (bx, by) = Xy(c.Blue);
-        Assert.Equal(0.6832, rx, 3);
-        Assert.Equal(0.3154, ry, 3);
-        Assert.Equal(0.2940, gx, 3);
-        Assert.Equal(0.6355, gy, 3);
-        Assert.Equal(0.1478, bx, 3);
-        Assert.Equal(0.0424, by, 3);
+        Assert.Equal(0.6832, rx, Close);
+        Assert.Equal(0.3154, ry, Close);
+        Assert.Equal(0.2940, gx, Close);
+        Assert.Equal(0.6355, gy, Close);
+        Assert.Equal(0.1478, bx, Close);
+        Assert.Equal(0.0424, by, Close);
         var (wx, wy) = Xy(c.WhitePoint);
-        Assert.Equal(0.3135, wx, 3);
-        Assert.Equal(0.3291, wy, 3);
+        Assert.Equal(0.3135, wx, Close);
+        Assert.Equal(0.3291, wy, Close);
     }
 
     [Fact]
@@ -69,7 +73,7 @@ public class DisplayProfileTests
     {
         var c = DisplayProfile.Compute(Edid.Parse(Fixtures.AsusEdid)!);
         for (int i = 0; i < 3; i++)
-            Assert.Equal(DisplayProfile.D50[i], c.Red[i] + c.Green[i] + c.Blue[i], 4);
+            Assert.Equal(DisplayProfile.D50[i], c.Red[i] + c.Green[i] + c.Blue[i], 1e-9);
     }
 
     [Fact]
@@ -84,9 +88,10 @@ public class DisplayProfileTests
 
         var computed = DisplayProfile.Compute(edid);
         var red = DisplayProfile.ReadXyz(bytes, "rXYZ")!;
-        for (int i = 0; i < 3; i++) Assert.Equal(computed.Red[i], red[i], 4);
+        // Stored as s15Fixed16, so within half a step of 1/65536.
+        for (int i = 0; i < 3; i++) Assert.Equal(computed.Red[i], red[i], 1.0 / 65536);
         Assert.NotNull(DisplayProfile.ReadXyz(bytes, "wtpt"));
-        Assert.Equal(2.2, DisplayProfile.ReadGamma(bytes, "gTRC")!.Value, 2);
+        Assert.Equal(2.2, DisplayProfile.ReadGamma(bytes, "gTRC")!.Value, 1.0 / 256);   // u8Fixed8
         Assert.Null(DisplayProfile.ReadXyz(bytes, "none"));
     }
 }
