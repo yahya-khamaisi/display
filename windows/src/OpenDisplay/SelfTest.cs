@@ -78,6 +78,12 @@ public static class SelfTest
             r.Line($"  device: {(d.GdiName.Length > 0 ? d.GdiName : "none")} · {d.DevicePath}");
             if (!d.IsActive) continue;
 
+            // Only reported: plenty of monitors (and every CI runner) have no brightness to change.
+            string via = d.IsBuiltIn ? "WMI" : "DDC/CI";
+            r.Line(Brightness.Read(d) is { } level
+                ? $"  brightness: {Math.Round(level * 100)}% through {via}"
+                : $"  brightness: not supported (no answer through {via})");
+
             if (d.Edid is { } e)
             {
                 r.Line($"  EDID: {e.Manufacturer} {e.ProductCode:X4} \"{e.Name}\" · native {e.NativeWidth} × {e.NativeHeight} · gamma {e.Gamma:F2}");
@@ -131,6 +137,20 @@ public static class SelfTest
             r.Line($"  saved: accurate color {prefs.AccurateColor}" +
                    (prefs.Mode is { } m ? $" · {m.Width} × {m.Height} at {m.RefreshHz} Hz, {m.ScalePercent}%" : ""));
         }
+
+        r.Line("");
+        // Where the brightness mark comes from. Names differ from the loop's: they share this method's scope.
+        var zone = TimeZoneInfo.Local;
+        var now = DateTimeOffset.Now;
+        var place = Daylight.LocalCoordinates();
+        var sun = place.HasValue ? Daylight.SunTimes(now, place.Value, zone) : null;
+        var suggestion = BrightnessSuggestion.At(now, sun, zone);
+        string location = place.HasValue ? $"{place.Value.Latitude:F2}, {place.Value.Longitude:F2}" : "not in the zone table";
+        string times = sun.HasValue
+            ? $"sunrise {TimeZoneInfo.ConvertTime(sun.Value.Sunrise, zone):HH:mm}, sunset {TimeZoneInfo.ConvertTime(sun.Value.Sunset, zone):HH:mm}"
+            : "no sun times today (the clock decides)";
+        r.Line($"time zone: {zone.Id} ({Daylight.IanaId(zone) ?? "no tz database name"}) · {location} · {times}" +
+               $" · brightness mark now: {suggestion.Period.ToString().ToLowerInvariant()}, {Math.Round(suggestion.Level * 100)}%");
 
         r.Line("");
         r.Line($"settings: {AppModel.SettingsPath}");

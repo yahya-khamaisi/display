@@ -39,6 +39,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var builtInOn = false
     @Published private(set) var lidClosed = false
     @Published private(set) var profiles: [CGDirectDisplayID: ColorProfiles.Info] = [:]
+    /// Brightness (0...1) of each display that can change it. No entry: no slider.
+    @Published private(set) var brightness: [CGDirectDisplayID: Double] = [:]
     @Published var openAtLogin = SMAppService.mainApp.status == .enabled
 
     let isLaptop = BuiltInDisplay.isLaptop
@@ -56,6 +58,12 @@ final class AppModel: ObservableObject {
     private var saveWork: DispatchWorkItem?
     private var changeWork: DispatchWorkItem?
     private var timer: Timer?
+    private var ddc: [CGDirectDisplayID: DDCChannel] = [:]
+    /// Monitors that don't take brightness over DDC, so Open Display dims them in software.
+    private var softwareDimmed = Set<CGDirectDisplayID>()
+    /// When the person last moved a Brightness slider, so a slow read doesn't jump it back.
+    private var lastBrightnessChange = Date.distantPast
+    private var place: (zone: String, coordinates: Coordinates?)?
 
     nonisolated static let settingsURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Open Display", isDirectory: true).appendingPathComponent("config.json")
@@ -84,10 +92,12 @@ final class AppModel: ObservableObject {
         if isLaptop, builtInID != nil, !builtInOn, hasMonitor, settings.autoOffBuiltIn { turnedOffByUs = true }
         applyBuiltInRule()
         applyColorAll()
+        readBrightness(rescan: true)
     }
 
     func stop() {
         if let id = comparing { endCompare(id) }
+        if !softwareDimmed.isEmpty { Brightness.restoreSoftware() }
         // Never leave the Mac with a dark built-in screen after quitting.
         if turnedOffByUs, let id = builtInID, !BuiltInDisplay.isActive(id) { BuiltInDisplay.setEnabled(id, true) }
         try? settings.save(to: Self.settingsURL)
@@ -156,6 +166,7 @@ final class AppModel: ObservableObject {
         }
         applyBuiltInRule()
         applyColorAll()
+        readBrightness(rescan: true)
     }
 
     var tabs: [DisplayTab] {
@@ -269,6 +280,7 @@ final class AppModel: ObservableObject {
         settings.displays[d.uuid, default: DisplayPrefs()].accurateColor = on
         if on { ColorProfiles.pin(d.id) }
         profiles[d.id] = ColorProfiles.info(d.id)
+        reapplySoftwareBrightness()
     }
 
     func applyColorAll() {
@@ -276,6 +288,7 @@ final class AppModel: ObservableObject {
             if profiles[d.id]?.isPinned != true { ColorProfiles.pin(d.id) }
             profiles[d.id] = ColorProfiles.info(d.id)
         }
+        reapplySoftwareBrightness()
     }
 
     func compare(_ d: Display, pressing: Bool) {
@@ -283,6 +296,7 @@ final class AppModel: ObservableObject {
         if pressing, comparing == nil {
             comparing = d.id
             ColorProfiles.showUncorrected(d.id)
+            reapplySoftwareBrightness()
         } else if !pressing, comparing == d.id {
             endCompare(d.id)
         }
@@ -292,10 +306,102 @@ final class AppModel: ObservableObject {
         comparing = nil
         ColorProfiles.pin(id)
         profiles[id] = ColorProfiles.info(id)
+        reapplySoftwareBrightness()
     }
 
     func profileName(_ d: Display) -> String {
         ColorProfiles.name(profiles[d.id]?.factory) ?? d.name
+    }
+
+    // MARK: Brightness
+
+    /// Reads each display's brightness. `rescan` looks for monitors' DDC channels again,
+    /// which is needed after displays change.
+    func readBrightness(rescan: Bool) {
+        if rescan {
+            ddc = Brightness.channels(for: displays)
+            softwareDimmed.removeAll()
+        }
+        let ids = Set(displays.map(\.id))
+        for id in brightness.keys where !ids.contains(id) { brightness[id] = nil }
+        for d in displays {
+            if d.isBuiltin {
+                brightness[d.id] = Brightness.builtInSupported(d.id) ? Brightness.builtIn(d.id) : nil
+            } else if softwareDimmed.contains(d.id) {
+                continue
+            } else if let channel = ddc[d.id] {
+                channel.read { [weak self] value in
+                    guard let self else { return }
+                    guard let value else { return self.useSoftware(d) }
+                    guard Date().timeIntervalSince(self.lastBrightnessChange) > 2 else { return }
+                    if self.brightness[d.id] != value { self.brightness[d.id] = value }
+                }
+            } else {
+                useSoftware(d)
+            }
+        }
+    }
+
+    /// A monitor that doesn't answer over DDC (common over HDMI) gets software dimming,
+    /// at the level the person last chose for it.
+    private func useSoftware(_ d: Display) {
+        guard displays.contains(where: { $0.id == d.id }) else { return }
+        let level = settings.prefs(d.uuid).brightness ?? 1
+        if softwareDimmed.insert(d.id).inserted || brightness[d.id] == nil { brightness[d.id] = level }
+        log.notice("\(d.name, privacy: .public): no DDC, software brightness \(level)")
+        if level < 1 { Brightness.dim(d.id, level) }
+    }
+
+    /// Color profile changes reset gamma, so software dimming goes back on after them.
+    private func reapplySoftwareBrightness() {
+        let dimmed = softwareDimmed.compactMap { id in brightness[id].map { (id, $0) } }.filter { $0.1 < 1 }
+        guard !dimmed.isEmpty else { return }
+        Brightness.restoreSoftware()
+        for (id, level) in dimmed { Brightness.dim(id, level) }
+    }
+
+    /// Called when the panel opens: the brightness keys or the monitor's own buttons may
+    /// have changed it.
+    func panelOpened() {
+        readBrightness(rescan: hasMonitor && ddc.isEmpty)
+    }
+
+    func setBrightness(_ d: Display, _ value: Double) {
+        let v = max(0, min(1, value))
+        lastBrightnessChange = Date()
+        brightness[d.id] = v
+        if d.isBuiltin {
+            Brightness.setBuiltIn(d.id, v)
+        } else if softwareDimmed.contains(d.id) {
+            Brightness.dim(d.id, v)
+            settings.displays[d.uuid, default: DisplayPrefs()].brightness = v
+        } else {
+            ddc[d.id]?.write(v)
+        }
+    }
+
+    /// The level that suits the time of day, from sunrise and sunset where the Mac's time zone is.
+    func suggestion(at date: Date = .now) -> BrightnessSuggestion {
+        var date = date
+        #if DEBUG
+        // `-hour 20` previews the mark at another time of day.
+        if UserDefaults.standard.object(forKey: "hour") != nil {
+            date = Calendar.current.date(bySettingHour: UserDefaults.standard.integer(forKey: "hour"), minute: 0, second: 0, of: date) ?? date
+        }
+        #endif
+        let calendar = Calendar.current
+        let sun = coordinates().flatMap { Daylight.sunTimes(on: date, at: $0, calendar: calendar) }
+        return BrightnessSuggestion.at(date, sun: sun, calendar: calendar)
+    }
+
+    /// Where the current time zone is, from the system's tz database. No location access.
+    func coordinates() -> Coordinates? {
+        let zone = TimeZone.current.identifier
+        if let place, place.zone == zone { return place.coordinates }
+        let table = (try? String(contentsOfFile: "/usr/share/zoneinfo/zone.tab", encoding: .utf8)) ?? ""
+        let found = Daylight.coordinates(of: zone, zoneTab: table)
+        place = (zone, found)
+        return found
     }
 
     // MARK: Built-in display

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Logic with no Windows APIs, so it builds and tests on any OS:
-       EDID reading, the colour profile, modes and scale, settings and the built-in rule. -->
+  <!-- Logic with no Windows APIs, so it builds and tests on any OS: EDID reading, the colour
+       profile, modes and scale, settings, the built-in rule and the brightness suggestion. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -9,5 +9,10 @@
     <RootNamespace>OpenDisplay.Core</RootNamespace>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The tz database's zone table (public domain): where each time zone is, for sunrise and sunset. -->
+    <EmbeddedResource Include="zone.tab" LogicalName="OpenDisplay.Core.zone.tab" />
+  </ItemGroup>
 
 </Project>

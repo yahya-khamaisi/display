@@ -50,6 +50,10 @@ public sealed class AppModel
     public PendingChange? Pending { get; private set; }
     public string? Comparing { get; private set; }
     private readonly Dictionary<string, ColorState> _color = new();
+    private readonly Dictionary<string, double> _brightness = new();
+    private readonly Dictionary<string, DateTime> _brightnessSetAt = new();
+    private readonly BrightnessWriter _brightnessWriter = new();
+    private bool _readingBrightness, _readBrightnessAgain;
 
     /// <summary>Raised on the UI thread whenever something the panel shows changed.</summary>
     public event Action? Changed;
@@ -76,6 +80,7 @@ public sealed class AppModel
         if (BuiltIn is { Info.IsActive: false } && HasMonitor && Settings.AutoOffBuiltIn) _turnedOffByUs = true;
         ApplyBuiltInRule();
         ApplyColorAll();
+        RefreshBrightness();
         Changed?.Invoke();
     }
 
@@ -140,6 +145,7 @@ public sealed class AppModel
             foreach (var id in arrived) Restore(id);
         ApplyBuiltInRule();
         ApplyColorAll();
+        RefreshBrightness();
         Changed?.Invoke();
     }
 
@@ -158,7 +164,6 @@ public sealed class AppModel
     public bool HasMonitor => Displays.Any(d => !d.Info.IsBuiltIn && d.Info.IsActive);
     public DisplayState? Find(string id) => Displays.FirstOrDefault(d => d.Info.Id == id);
     public DisplayState? ForTab(string tab) => tab == BuiltInTab ? BuiltIn : Find(tab);
-    public IEnumerable<string> MonitorNames => Displays.Where(d => !d.Info.IsBuiltIn).Select(d => d.Info.Name);
 
     public string Summary
     {
@@ -260,6 +265,66 @@ public sealed class AppModel
         if (d.Current != mode && d.Model.Modes.Contains(mode)) DisplayConfig.SetMode(d.Info, mode);
         if (d.Scale is { } s && s.Current != saved.ScalePercent && s.Allowed.Contains(saved.ScalePercent))
             DisplayConfig.SetScalePercent(d.Info, saved.ScalePercent);
+    }
+
+    // MARK: Brightness
+
+    /// <summary>
+    /// 0…1, or null when the display has no brightness Open Display can change (or it hasn't been
+    /// read yet). Once a display has answered, a later read it misses keeps the last value:
+    /// monitors often skip a DDC/CI message right after waking or a mode change.
+    /// </summary>
+    public double? BrightnessFor(DisplayState d) =>
+        d.Info.IsActive && _brightness.TryGetValue(d.Info.Id, out var level) ? level : null;
+
+    /// <summary>Only the person changes brightness. Sent in the background; while a slider drags, only the newest value goes out.</summary>
+    public void SetBrightness(DisplayState d, double level)
+    {
+        level = Math.Clamp(level, 0, 1);
+        if (!d.Info.IsActive || !_brightness.TryGetValue(d.Info.Id, out var now) || now == level) return;
+        _brightness[d.Info.Id] = level;
+        _brightnessSetAt[d.Info.Id] = DateTime.UtcNow;
+        _brightnessWriter.Set(d.Info, level);
+    }
+
+    /// <summary>Reads every active display's brightness off the UI thread (at start, when the panel opens and after display changes).</summary>
+    public async void RefreshBrightness()
+    {
+        if (_readingBrightness)
+        {
+            _readBrightnessAgain = true;
+            return;
+        }
+        _readingBrightness = true;
+        try
+        {
+            do
+            {
+                _readBrightnessAgain = false;
+                var displays = Displays.Where(d => d.Info.IsActive).Select(d => d.Info).ToList();
+                var started = DateTime.UtcNow;
+                var read = await Task.Run(() => displays.Select(info => (info.Id, Level: Brightness.Read(info))).ToList());
+                bool changed = false;
+                foreach (var (id, level) in read)
+                {
+                    // Set by the person while this was reading, or just before (the display may not
+                    // have taken it yet): theirs is newer.
+                    if (_brightnessSetAt.TryGetValue(id, out var setAt) && setAt > started.AddSeconds(-3)) continue;
+                    if (level is not { } v || (_brightness.TryGetValue(id, out var old) && old == v)) continue;
+                    _brightness[id] = v;
+                    changed = true;
+                }
+                if (changed) Changed?.Invoke();
+            } while (_readBrightnessAgain);
+        }
+        catch (Exception e)
+        {
+            Log.Write($"read brightness: {e}");
+        }
+        finally
+        {
+            _readingBrightness = false;
+        }
     }
 
     // MARK: Accurate color

@@ -51,6 +51,13 @@ enum DesignPreview {
         if args.contains("light") { NSApp.appearance = NSAppearance(named: .aqua) }
         if i + 1 < args.count, args[i + 1] == "settings" { AppModel.shared.page = .settings }
         if let j = args.firstIndex(of: "-tab"), j + 1 < args.count { AppModel.shared.selectedTab = args[j + 1] }
+        // `-brightness 45` sets the shown display's brightness once its method is known.
+        if let j = args.firstIndex(of: "-brightness"), j + 1 < args.count, let percent = Double(args[j + 1]) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let model = AppModel.shared
+                if let d = model.display(for: model.selectedTab) { model.setBrightness(d, percent / 100) }
+            }
+        }
         let panel = GlassPanel(rootView: PanelView().environmentObject(AppModel.shared))
         panel.title = "Open Display preview"
         panel.showUnderMenuBar()

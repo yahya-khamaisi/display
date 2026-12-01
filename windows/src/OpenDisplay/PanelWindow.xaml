@@ -5,7 +5,8 @@
     xmlns:tk="using:CommunityToolkit.WinUI.Controls">
 
     <!-- The one panel. Same layout and controls as the macOS menu-bar panel, in Windows' own
-         controls and wording. PanelWindow.xaml.cs fills it from AppModel. -->
+         controls and wording. As little text as possible: explanations are tooltips.
+         PanelWindow.xaml.cs fills it from AppModel. -->
     <Grid x:Name="Root" KeyDown="OnKeyDown">
         <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="PageStack" Padding="12" Spacing="8">
@@ -13,25 +14,8 @@
                 <!-- MARK: Main page -->
                 <StackPanel x:Name="MainPage" Spacing="8">
 
-                    <Grid Height="36" Padding="4,0" ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <!-- The app icon, drawn so it follows light and dark like the macOS one. -->
-                        <Viewbox Width="28" Height="28" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                            <Grid Width="1024" Height="1024">
-                                <Border Background="{ThemeResource IconTileBrush}" BorderBrush="{ThemeResource IconTileStrokeBrush}"
-                                        BorderThickness="18" CornerRadius="230" />
-                                <Path Stroke="{ThemeResource IconGlyphBrush}" StrokeThickness="64"
-                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                      Data="M 272,262 L 752,262 A 60,60 0 0 1 812,322 L 812,602 A 60,60 0 0 1 752,662 L 272,662 A 60,60 0 0 1 212,602 L 212,322 A 60,60 0 0 1 272,262 Z M 512,690 L 512,752 M 392,770 L 632,770" />
-                            </Grid>
-                        </Viewbox>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Open Display" />
-                            <TextBlock x:Name="SummaryText" Style="{StaticResource Subtitle}" />
-                        </StackPanel>
+                    <Grid Height="32" Padding="4,0">
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Open Display" />
                     </Grid>
 
                     <!-- Keep or revert a resolution or refresh rate change. -->
@@ -42,9 +26,9 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Keep these settings?" />
-                                <TextBlock x:Name="PendingText" Style="{StaticResource Subtitle}" />
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Keep changes?" />
+                                <TextBlock x:Name="PendingText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                             <Button x:Name="RevertButton" Grid.Column="1" Content="Revert" Click="OnRevert" VerticalAlignment="Center" />
                             <Button x:Name="KeepButton" Grid.Column="2" Content="Keep" Click="OnKeep" VerticalAlignment="Center"
@@ -55,42 +39,80 @@
                     <tk:Segmented x:Name="TabPicker" HorizontalAlignment="Stretch" SelectionChanged="OnTabChanged"
                                   AutomationProperties.Name="Display" />
 
-                    <!-- The built-in display's tab while it's off. -->
-                    <Border x:Name="OffCard" Style="{StaticResource Module}" Padding="16,20" Visibility="Collapsed">
-                        <StackPanel Spacing="6">
-                            <FontIcon HorizontalAlignment="Center" Glyph="&#xE7F8;" FontSize="26"
-                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBlock HorizontalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Built-in display is off" />
-                            <TextBlock x:Name="OffText" HorizontalAlignment="Center" Style="{StaticResource Subtitle}" TextAlignment="Center" />
+                    <!-- Brightness. The mark under the track is the level that suits the time of day.
+                         It's only shown: only the person moves the slider. -->
+                    <Border x:Name="BrightnessModule" Style="{StaticResource Module}" Padding="12,8,12,6">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock Text="Brightness" VerticalAlignment="Center" />
+                                <TextBlock x:Name="BrightnessValue" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Grid>
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Width="16" VerticalAlignment="Center" Glyph="&#xE706;" FontSize="12"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                          AutomationProperties.AccessibilityView="Raw" />
+                                <Grid Grid.Column="1">
+                                    <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" StepFrequency="1"
+                                            IsThumbToolTipEnabled="False" ValueChanged="OnBrightnessChanged"
+                                            AutomationProperties.Name="Brightness" />
+                                    <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                        <Polygon x:Name="SuggestionMark" Points="4,0 8,6 0,6"
+                                                 Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                    </Canvas>
+                                </Grid>
+                                <FontIcon Grid.Column="2" Width="18" VerticalAlignment="Center" Glyph="&#xE706;" FontSize="16"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                          AutomationProperties.AccessibilityView="Raw" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 
                     <!-- Size (the display scale), Resolution and Refresh rate. -->
                     <Border x:Name="DisplayModule" Style="{StaticResource Module}">
                         <StackPanel>
-                            <StackPanel x:Name="SizeSection" Padding="12,8,12,4">
+                            <StackPanel x:Name="SizeSection" Padding="12,8,12,2">
                                 <Grid ColumnSpacing="6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Size" VerticalAlignment="Center" />
-                                    <Border Grid.Column="1" Style="{StaticResource Tag}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <TextBlock Text="Size" VerticalAlignment="Center" />
+                                        <!-- Not the native resolution: the tooltip says why it looks soft. -->
+                                        <Border x:Name="SizeWarning" Background="Transparent" VerticalAlignment="Center" Visibility="Collapsed">
+                                            <FontIcon Glyph="&#xE7BA;" FontSize="14" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <Border x:Name="ScaleTagBorder" Grid.Column="1" Style="{StaticResource Tag}">
                                         <TextBlock x:Name="ScaleTag" FontSize="11" FontWeight="SemiBold"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </Border>
                                     <TextBlock x:Name="SizeValue" Grid.Column="2" VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </Grid>
-                                <Slider x:Name="SizeSlider" Minimum="0" Maximum="1" StepFrequency="1" TickFrequency="1"
-                                        SnapsTo="Ticks" TickPlacement="Outside" ValueChanged="OnSizeChanged"
-                                        AutomationProperties.Name="Size" />
-                                <Grid>
-                                    <TextBlock Style="{StaticResource Subtitle}" Text="Larger text" />
-                                    <TextBlock HorizontalAlignment="Right" Style="{StaticResource Subtitle}" Text="More space" />
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Width="16" VerticalAlignment="Center" TextAlignment="Center" Text="A" FontSize="16"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               ToolTipService.ToolTip="Larger text" AutomationProperties.AccessibilityView="Raw" />
+                                    <Slider x:Name="SizeSlider" Grid.Column="1" Minimum="0" Maximum="1" StepFrequency="1" TickFrequency="1"
+                                            SnapsTo="Ticks" TickPlacement="Outside" ValueChanged="OnSizeChanged"
+                                            AutomationProperties.Name="Size" />
+                                    <TextBlock Grid.Column="2" Width="16" VerticalAlignment="Center" TextAlignment="Center" Text="A" FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               ToolTipService.ToolTip="More space" AutomationProperties.AccessibilityView="Raw" />
                                 </Grid>
-                                <TextBlock x:Name="SizeNote" Margin="0,4,0,0" Style="{StaticResource Subtitle}" />
                             </StackPanel>
 
                             <Grid Style="{StaticResource Row}">
@@ -117,84 +139,70 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Accurate color. -->
+                    <!-- Accurate color: one row. Set up (or Try again) takes Compare's place when the profile needs installing. -->
                     <Border x:Name="ColorModule" Style="{StaticResource Module}">
-                        <StackPanel>
-                            <Grid Style="{StaticResource Row}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Accurate color" />
-                                    <TextBlock x:Name="AccurateSubtitle" Style="{StaticResource Subtitle}" />
-                                </StackPanel>
-                                <ToggleSwitch x:Name="AccurateToggle" Grid.Column="1" Style="{StaticResource RowToggle}"
-                                              Toggled="OnAccurateToggled" AutomationProperties.Name="Accurate color" />
-                            </Grid>
-                            <Grid x:Name="ProfileRow" Style="{StaticResource Row}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Profile" />
-                                    <TextBlock x:Name="ProfileText" Style="{StaticResource Subtitle}" />
-                                </StackPanel>
-                                <Button x:Name="CompareButton" Grid.Column="1" Content="Hold to compare" VerticalAlignment="Center"
-                                        ToolTipService.ToolTip="Shows the colors without correction while you hold it" />
-                                <Button x:Name="SetupButton" Grid.Column="1" Content="Set up" VerticalAlignment="Center"
-                                        Style="{StaticResource AccentButtonStyle}" Click="OnSetUpColor"
-                                        ToolTipService.ToolTip="Installs this display's own profile. Windows may ask for permission." />
-                            </Grid>
-                        </StackPanel>
+                        <Grid Style="{StaticResource Row}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="Accurate color" VerticalAlignment="Center" />
+                                <Border x:Name="ColorWarning" Background="Transparent" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <FontIcon Glyph="&#xE7BA;" FontSize="14" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                </Border>
+                            </StackPanel>
+                            <Button x:Name="CompareButton" Grid.Column="1" Content="Compare" VerticalAlignment="Center"
+                                    ToolTipService.ToolTip="Hold to see the colors without correction" />
+                            <Button x:Name="SetupButton" Grid.Column="1" Content="Set up" VerticalAlignment="Center"
+                                    Style="{StaticResource AccentButtonStyle}" Click="OnSetUpColor"
+                                    ToolTipService.ToolTip="Installs this display's own profile. Windows may ask for permission." />
+                            <ToggleSwitch x:Name="AccurateToggle" Grid.Column="2" Style="{StaticResource RowToggle}"
+                                          Toggled="OnAccurateToggled" AutomationProperties.Name="Accurate color" />
+                        </Grid>
                     </Border>
 
-                    <!-- The built-in display. -->
+                    <!-- The built-in display. While it's off, this is all its tab shows. -->
                     <Border x:Name="BuiltInModule" Style="{StaticResource Module}">
                         <StackPanel>
-                            <Grid Style="{StaticResource Row}">
+                            <Grid x:Name="BuiltInRow" Style="{StaticResource Row}" Background="Transparent">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Built-in display" />
-                                    <TextBlock x:Name="BuiltInSubtitle" Style="{StaticResource Subtitle}" />
-                                </StackPanel>
+                                <TextBlock Text="Built-in display" VerticalAlignment="Center" />
                                 <ToggleSwitch x:Name="BuiltInToggle" Grid.Column="1" Style="{StaticResource RowToggle}"
                                               Toggled="OnBuiltInToggled" AutomationProperties.Name="Built-in display" />
                             </Grid>
-                            <Grid Style="{StaticResource Row}">
+                            <Grid Style="{StaticResource Row}" Background="Transparent"
+                                  ToolTipService.ToolTip="Turns the built-in display off while a monitor is connected, and back on when it’s unplugged">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Turn off when a monitor connects" TextWrapping="Wrap" />
-                                    <TextBlock Style="{StaticResource Subtitle}" Text="Comes back on when it's unplugged" />
-                                </StackPanel>
+                                <TextBlock Text="Turn off with a monitor" VerticalAlignment="Center" />
                                 <ToggleSwitch x:Name="AutoOffToggle" Grid.Column="1" Style="{StaticResource RowToggle}"
-                                              Toggled="OnAutoOffToggled" AutomationProperties.Name="Turn off when a monitor connects" />
+                                              Toggled="OnAutoOffToggled" AutomationProperties.Name="Turn off with a monitor"
+                                              AutomationProperties.HelpText="Turns the built-in display off while a monitor is connected, and back on when it’s unplugged" />
                             </Grid>
                         </StackPanel>
                     </Border>
 
-                    <Grid Height="36">
-                        <Button Style="{StaticResource SubtleButton}" Content="Display settings" FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" Click="OnDisplaySettings"
-                                ToolTipService.ToolTip="Opens Settings › System › Display" />
-                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="2">
-                            <Button Style="{StaticResource SubtleButton}" Click="OnOpenSettings"
-                                    ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
-                                <FontIcon Glyph="&#xE713;" FontSize="16" />
-                            </Button>
-                            <Button Style="{StaticResource SubtleButton}" Click="OnQuit"
-                                    ToolTipService.ToolTip="Quit Open Display" AutomationProperties.Name="Quit Open Display">
-                                <FontIcon Glyph="&#xE7E8;" FontSize="16" />
-                            </Button>
-                        </StackPanel>
-                    </Grid>
+                    <StackPanel Height="36" HorizontalAlignment="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource SubtleButton}" Click="OnDisplaySettings"
+                                ToolTipService.ToolTip="Display settings" AutomationProperties.Name="Display settings">
+                            <FontIcon Glyph="&#xE7F4;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource SubtleButton}" Click="OnOpenSettings"
+                                ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
+                            <FontIcon Glyph="&#xE713;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource SubtleButton}" Click="OnQuit"
+                                ToolTipService.ToolTip="Quit Open Display" AutomationProperties.Name="Quit Open Display">
+                            <FontIcon Glyph="&#xE7E8;" FontSize="16" />
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- MARK: Settings page -->
@@ -218,24 +226,19 @@
                                 <ToggleSwitch x:Name="StartupToggle" Grid.Column="1" Style="{StaticResource RowToggle}"
                                               Toggled="OnStartupToggled" AutomationProperties.Name="Start with Windows" />
                             </Grid>
-                            <Grid Style="{StaticResource Row}">
+                            <Grid Style="{StaticResource Row}" Background="Transparent"
+                                  ToolTipService.ToolTip="Puts back size, resolution, refresh rate and color when a display reconnects">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Restore after reconnect" />
-                                    <TextBlock Style="{StaticResource Subtitle}" Text="Puts back size, resolution, refresh rate and color" />
-                                </StackPanel>
+                                <TextBlock Text="Restore after reconnect" VerticalAlignment="Center" />
                                 <ToggleSwitch x:Name="RestoreToggle" Grid.Column="1" Style="{StaticResource RowToggle}"
-                                              Toggled="OnRestoreToggled" AutomationProperties.Name="Restore after reconnect" />
+                                              Toggled="OnRestoreToggled" AutomationProperties.Name="Restore after reconnect"
+                                              AutomationProperties.HelpText="Puts back size, resolution, refresh rate and color when a display reconnects" />
                             </Grid>
                         </StackPanel>
                     </Border>
-
-                    <TextBlock Margin="12,0" Style="{StaticResource Subtitle}"
-                               Text="When Open Display quits, it turns the built-in display back on." />
-                    <Button HorizontalAlignment="Right" Content="Quit Open Display" Click="OnQuit" />
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

@@ -1,25 +1,29 @@
 # Open Display
 
-Resolution, size, refresh rate and accurate colour for every display, on macOS and Windows. Open Display is one small panel in the menu bar or the notification area. It's free, with no account and no network access.
+Brightness, resolution, size, refresh rate and accurate colour for every display, on macOS and Windows. Open Display is one small panel in the menu bar or the notification area. It's free, with no account and no network access.
 
 ## What it does
 
-- **Size:** how big everything looks, on a slider from *Larger text* to *More space*.
+- **Brightness:** a slider for each display. A small mark under it shows the level that suits the time of day: 80% by day, 50% in the evening, 30% at night, following sunrise and sunset where your time zone is. It's only a mark: Open Display never changes brightness by itself.
+  - Monitors use their own backlight setting over DDC/CI.
+  - On a Mac, a monitor that doesn't answer DDC (common over HDMI) is dimmed in software instead. That can only make the picture darker, and it's undone when Open Display quits.
+- **Size:** how big everything looks, on a slider from larger text to more space.
   - On a Mac these are the HiDPI sizes: 2048 × 1152 HiDPI on a 1440p monitor, drawn at 4096 × 2304 for sharp text.
   - On Windows this is the display scale: 2560 × 1440 at 125% looks like 2048 × 1152.
 - **Resolution and refresh rate:** what the display is sent. Each change waits 15 seconds for **Keep**, then goes back by itself, so a mode the display can't show fixes itself.
-- **Accurate colour:** every display reports its real red, green, blue and white in its EDID. Open Display sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it. **Hold to compare** shows the colours without correction.
+- **Accurate colour:** every display reports its real red, green, blue and white in its EDID. Open Display sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it. Hold **Compare** to see the colours without correction.
 - **Built-in display:** switch a laptop's own screen off and on, or have it turn off while a monitor is connected. It always comes back on when the monitor is unplugged or Open Display quits.
 - **Restore after reconnect:** puts back size, resolution, refresh rate and colour when a display reconnects.
 - **Start at login:** Open at Login on macOS, Start with Windows on Windows.
 
-Both versions have the same panel: a tab per display, then Size, Resolution, Refresh rate, Accurate colour and, for a laptop, the built-in display. Each uses its own system's controls and wording.
+Both versions have the same panel: a tab per display, then Brightness, Size, Resolution, Refresh rate, Accurate colour and, for a laptop, the built-in display. It shows each control's name and value and little else; hover over a control for its explanation. Each version uses its own system's controls and wording.
 
 ## How each system does it
 
 | | macOS | Windows |
 |---|---|---|
 | Panel | Menu bar extra (SwiftUI) | Notification-area flyout (WinUI 3) |
+| Brightness | Built-in: DisplayServices. Monitors: DDC/CI over IOAVService, or software dimming (gamma) when the monitor doesn't answer | Built-in: WMI (`WmiMonitorBrightnessMethods`). Monitors: DDC/CI (`SetMonitorBrightness`) |
 | Size | HiDPI modes, from the list System Settings uses (MonitorPanel) | Display scale (`DisplayConfigSetDeviceInfo`) |
 | Resolution and refresh rate | MonitorPanel, with CoreGraphics as a fallback | `ChangeDisplaySettingsEx` |
 | Accurate colour | macOS's own EDID profile, kept assigned through ColorSync | The same profile built by Open Display, installed and made the default; automatic colour management converts every app |
@@ -58,7 +62,7 @@ dotnet publish windows/src/OpenDisplay/OpenDisplay.csproj -c Release -r win-x64 
 
 `out\OpenDisplay.exe` runs without installing anything.
 
-The shared logic (EDID, colour profile, modes, settings) builds and tests on any system:
+The shared logic (EDID, colour profile, modes, settings, sunrise and sunset) builds and tests on any system:
 
 ```bash
 dotnet test windows/tests/OpenDisplay.Core.Tests
@@ -87,7 +91,7 @@ The Windows report also goes to `%LOCALAPPDATA%\Open Display\self-test.txt`, nex
 
 ## Status
 
-- **macOS:** tested on an Apple silicon Mac with an ASUS VG27AQE5A monitor (2560 × 1440, 144 Hz) and the built-in display.
+- **macOS:** tested on an Apple silicon Mac with an ASUS VG27AQE5A monitor (2560 × 1440, 144 Hz) over HDMI and the built-in display. Over that HDMI port the monitor doesn't answer DDC, so its brightness is dimmed in software.
 - **Windows:** the shared logic has unit tests. The app hasn't been run on a real PC yet.
 
 ## Repository

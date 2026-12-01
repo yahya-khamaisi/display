@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Test EDID, colour profile, modes, settings and the built-in rule
+      - name: Test EDID, colour profile, modes, settings, the built-in rule and sun times
         run: dotnet test windows/tests/OpenDisplay.Core.Tests --logger "console;verbosity=normal"
 
   windows:
@@ -65,6 +65,6 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test mode grouping, settings and the built-in rule
+      - name: Test mode grouping, settings, the built-in rule and sun times
         working-directory: macos
         run: swift test

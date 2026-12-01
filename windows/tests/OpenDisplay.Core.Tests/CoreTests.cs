@@ -1,3 +1,4 @@
+using System.Globalization;
 using OpenDisplay.Core;
 using Xunit;
 using static OpenDisplay.Core.Tests.Fixtures;
@@ -191,4 +192,116 @@ public class BuiltInRuleTests
     [InlineData(true, false, false, false, true, true, BuiltInAction.None)]      // lid closed
     public void Decides(bool autoOff, bool overridden, bool hasMonitor, bool on, bool byUs, bool lid, BuiltInAction expected) =>
         Assert.Equal(expected, BuiltInRule.Decide(autoOff, overridden, hasMonitor, on, byUs, lid));
+}
+
+/// <summary>The same cases as the macOS DaylightTests. Every time is given in a named zone, so the machine's own zone doesn't matter.</summary>
+public class DaylightTests
+{
+    private static TimeZoneInfo Zone(string id) => TimeZoneInfo.FindSystemTimeZoneById(id);
+
+    private static DateTimeOffset Date(string s, string zone)
+    {
+        var local = DateTime.ParseExact(s, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        return new DateTimeOffset(local, Zone(zone).GetUtcOffset(local));
+    }
+
+    private static double Seconds(DateTimeOffset t) => t.ToUnixTimeMilliseconds() / 1000.0;
+
+    /// <summary>Within a few minutes of published times: the place is the time zone's main city.</summary>
+    private static void AssertSun(string zone, Coordinates place, string day, string sunrise, string sunset)
+    {
+        var sun = Daylight.SunTimes(Date($"{day} 12:00", zone), place, Zone(zone));
+        Assert.NotNull(sun);
+        var s = sun.GetValueOrDefault();
+        Assert.Equal(Seconds(Date($"{day} {sunrise}", zone)), Seconds(s.Sunrise), 180.0);
+        Assert.Equal(Seconds(Date($"{day} {sunset}", zone)), Seconds(s.Sunset), 180.0);
+    }
+
+    /// <summary>Expected times are NOAA's (its solar calculator), which matches published tables.</summary>
+    [Fact]
+    public void SunTimesMatchPublishedTables()
+    {
+        AssertSun("Europe/London", new Coordinates(51.508, -0.125), "2024-06-21", "04:43", "21:21");
+        AssertSun("America/New_York", new Coordinates(40.714, -74.006), "2024-03-20", "06:58", "19:09");
+        AssertSun("Asia/Jerusalem", new Coordinates(31.781, 35.224), "2026-12-01", "06:21", "16:35");
+        AssertSun("Australia/Sydney", new Coordinates(-33.867, 151.217), "2024-12-21", "05:41", "20:05");
+    }
+
+    [Fact]
+    public void NoSunriseOrSunset()
+    {
+        var svalbard = new Coordinates(78.22, 15.65);
+        var zone = Zone("Arctic/Longyearbyen");
+        Assert.Null(Daylight.SunTimes(Date("2024-12-21 12:00", "Arctic/Longyearbyen"), svalbard, zone));   // polar night
+        Assert.Null(Daylight.SunTimes(Date("2024-06-21 12:00", "Arctic/Longyearbyen"), svalbard, zone));   // midnight sun
+    }
+
+    [Fact]
+    public void ReadsTheZoneTable()
+    {
+        const string tab = "# comment\n" +
+                           "GB\t+513030-0000731\tEurope/London\n" +
+                           "IL\t+314650+0351326\tAsia/Jerusalem\n" +
+                           "US\t+404251-0740023\tAmerica/New_York\tEastern (most areas)\n" +
+                           "AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)";
+        var jerusalem = Daylight.Coordinates("Asia/Jerusalem", tab)!.Value;
+        Assert.Equal(31 + 46.0 / 60 + 50.0 / 3600, jerusalem.Latitude, 1e-9);
+        Assert.Equal(35 + 13.0 / 60 + 26.0 / 3600, jerusalem.Longitude, 1e-9);
+        var london = Daylight.Coordinates("Europe/London", tab)!.Value;
+        Assert.Equal(-(7.0 / 60 + 31.0 / 3600), london.Longitude, 1e-9);
+        var sydney = Daylight.Coordinates("Australia/Sydney", tab)!.Value;
+        Assert.Equal(-(33 + 52.0 / 60), sydney.Latitude, 1e-9);
+        Assert.Equal(151 + 13.0 / 60, sydney.Longitude, 1e-9);
+        Assert.Null(Daylight.Coordinates("US/Pacific", tab));
+        Assert.Null(Daylight.ParseIso6709("+31+035"));
+    }
+
+    [Fact]
+    public void BuiltInZoneTabKnowsTheZones()
+    {
+        var jerusalem = Daylight.Coordinates("Asia/Jerusalem", Daylight.ZoneTab)!.Value;
+        Assert.Equal(31 + 46.0 / 60 + 50.0 / 3600, jerusalem.Latitude, 1e-9);
+        Assert.Equal<Coordinates?>(jerusalem, Daylight.CoordinatesOf(Zone("Asia/Jerusalem")));
+        Assert.NotNull(Daylight.Coordinates("Asia/Kolkata", Daylight.ZoneTab));
+    }
+
+    [Fact]
+    public void SuggestionFollowsTheSun()
+    {
+        const string zone = "Asia/Jerusalem";
+        var sun = new SunTimes(Date("2026-12-01 06:16", zone), Date("2026-12-01 16:37", zone));
+        DayPeriod Period(string time) => BrightnessSuggestion.At(Date($"2026-12-01 {time}", zone), sun, Zone(zone)).Period;
+        Assert.Equal(DayPeriod.Night, Period("05:00"));
+        Assert.Equal(DayPeriod.Day, Period("06:16"));
+        Assert.Equal(DayPeriod.Day, Period("16:36"));
+        Assert.Equal(DayPeriod.Evening, Period("16:37"));
+        Assert.Equal(DayPeriod.Evening, Period("21:59"));
+        Assert.Equal(DayPeriod.Night, Period("22:00"));
+        Assert.Equal(DayPeriod.Night, Period("23:30"));
+        Assert.Equal(0.8, new BrightnessSuggestion(DayPeriod.Day).Level);
+        Assert.Equal(0.5, new BrightnessSuggestion(DayPeriod.Evening).Level);
+        Assert.Equal(0.3, new BrightnessSuggestion(DayPeriod.Night).Level);
+    }
+
+    [Fact]
+    public void LateSunsetKeepsAnHourOfEvening()
+    {
+        const string zone = "Europe/Oslo";
+        var sun = new SunTimes(Date("2024-06-21 03:54", zone), Date("2024-06-21 22:44", zone));
+        DayPeriod Period(string time) => BrightnessSuggestion.At(Date($"2024-06-21 {time}", zone), sun, Zone(zone)).Period;
+        Assert.Equal(DayPeriod.Day, Period("22:30"));
+        Assert.Equal(DayPeriod.Evening, Period("23:30"));
+        Assert.Equal(DayPeriod.Night, Period("23:50"));
+    }
+
+    [Fact]
+    public void ClockWithoutSunTimes()
+    {
+        const string zone = "UTC";
+        DayPeriod Period(string time) => BrightnessSuggestion.At(Date($"2024-01-10 {time}", zone), null, Zone(zone)).Period;
+        Assert.Equal(DayPeriod.Night, Period("06:59"));
+        Assert.Equal(DayPeriod.Day, Period("07:00"));
+        Assert.Equal(DayPeriod.Evening, Period("17:00"));
+        Assert.Equal(DayPeriod.Night, Period("22:00"));
+    }
 }

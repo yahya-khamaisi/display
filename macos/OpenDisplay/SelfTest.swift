@@ -40,6 +40,7 @@ enum SelfTest {
         r.check(!displays.isEmpty, "at least one active display")
         r.check(!laptop || BuiltInDisplay.canSwitch, "built-in on/off is available on this macOS")
         var list: [[String: Any]] = []
+        let channels = Brightness.channels(for: displays)
         for d in displays {
             r.lines.append("")
             r.lines.append("\(d.name)\(d.isBuiltin ? " (built-in)" : "") · id \(d.id) · \(d.uuid)")
@@ -82,12 +83,37 @@ enum SelfTest {
             } else {
                 r.check(false, "\(d.name): ColorSync knows this display")
             }
+            // Information only: many monitors don't take brightness over DDC.
+            let level: Double? = d.isBuiltin
+                ? (Brightness.builtInSupported(d.id) ? Brightness.builtIn(d.id) : nil)
+                : channels[d.id]?.readNow()
+            let percent = level.map { "\(Int(($0 * 100).rounded()))%" }
+            if d.isBuiltin {
+                r.lines.append("  Brightness: \(percent ?? "not adjustable") · DisplayServices")
+            } else if let percent {
+                r.lines.append("  Brightness: \(percent) · DDC")
+            } else {
+                let saved = settings.prefs(d.uuid).brightness.map { "\(Int(($0 * 100).rounded()))%" } ?? "100%"
+                r.lines.append("  Brightness: \(saved) · dimmed in software (\(channels[d.id] == nil ? "no DDC channel" : "DDC didn't answer"))")
+            }
+            entry["brightness"] = level ?? NSNull()
             entry["current"] = ["width": current.width, "height": current.height, "hiDPI": current.isHiDPI, "refresh": ModeModel.normalized(current.refresh)]
             entry["resolutions"] = outputs.map(\.description)
             entry["sizes"] = stops.map(\.key)
             entry["rates"] = rates
             list.append(entry)
         }
+        let zone = TimeZone.current.identifier
+        let table = (try? String(contentsOfFile: "/usr/share/zoneinfo/zone.tab", encoding: .utf8)) ?? ""
+        let place = Daylight.coordinates(of: zone, zoneTab: table)
+        let sun = place.flatMap { Daylight.sunTimes(on: .now, at: $0, calendar: .current) }
+        let suggestion = BrightnessSuggestion.at(.now, sun: sun, calendar: .current)
+        let time = DateFormatter()
+        time.timeStyle = .short
+        r.lines.append("")
+        r.lines.append("Time zone \(zone) · " + (place.map { String(format: "%.2f, %.2f", $0.latitude, $0.longitude) } ?? "place unknown, using the clock")
+                       + (sun.map { " · sunrise \(time.string(from: $0.sunrise)), sunset \(time.string(from: $0.sunset))" } ?? "")
+                       + " · mark now: \(suggestion.period.rawValue) \(Int(suggestion.level * 100))%")
         r.json = ["displays": list, "laptop": laptop, "lidClosed": BuiltInDisplay.lidClosed, "builtInID": builtIn ?? 0, "failures": r.failures]
         r.lines.append("")
         r.lines.append(r.failures == 0 ? "All checks passed." : "\(r.failures) check(s) failed.")

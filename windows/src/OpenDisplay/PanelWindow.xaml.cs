@@ -3,6 +3,7 @@ using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
@@ -31,6 +32,8 @@ public sealed partial class PanelWindow : Window
     private readonly Action _quit;
     private readonly IntPtr _hwnd;
     private readonly DispatcherQueueTimer _sizeTimer;
+    private readonly DispatcherQueueTimer _suggestionTimer;
+    private BrightnessSuggestion _suggestion = new(DayPeriod.Day);
     private bool _rendering, _settings, _active, _hadPending, _placeQueued, _quitting;
     private DateTime _hiddenAt = DateTime.MinValue, _shownAt = DateTime.MinValue;
 
@@ -79,6 +82,13 @@ public sealed partial class PanelWindow : Window
         _sizeTimer.IsRepeating = false;
         _sizeTimer.Tick += (_, _) => ApplySize();
 
+        // The brightness mark follows the time of day: checked when the panel opens and every minute while it's open.
+        _suggestionTimer = DispatcherQueue.CreateTimer();
+        _suggestionTimer.Interval = TimeSpan.FromMinutes(1);
+        _suggestionTimer.IsRepeating = true;
+        _suggestionTimer.Tick += (_, _) => UpdateSuggestion();
+        BrightnessSlider.SizeChanged += (_, _) => PlaceMark();
+
         // Segmented re-applies the first selection it was ever given when its template loads,
         // which can be stale by then. Selections before Loaded are ignored; this puts the right one back.
         TabPicker.Loaded += (_, _) => Render();
@@ -86,6 +96,7 @@ public sealed partial class PanelWindow : Window
 
         SizeSlider.ThumbToolTipValueConverter = new StopLabel(this);
         CompareButton.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty, (_, _) => OnCompare());
+        UpdateSuggestion();
         Render();
     }
 
@@ -110,6 +121,9 @@ public sealed partial class PanelWindow : Window
     {
         _settings = settings;
         _model.Refresh();
+        _model.RefreshBrightness();
+        UpdateSuggestion();
+        _suggestionTimer.Start();
         Render();
         Place();
         AppWindow.Show(true);
@@ -126,6 +140,7 @@ public sealed partial class PanelWindow : Window
             _sizeTimer.Stop();
             ApplySize();
         }
+        _suggestionTimer.Stop();
         if (!AppWindow.IsVisible) return;
         _hiddenAt = DateTime.UtcNow;
         AppWindow.Hide();
@@ -134,6 +149,7 @@ public sealed partial class PanelWindow : Window
     public void CloseForQuit()
     {
         _quitting = true;
+        _suggestionTimer.Stop();
         _model.Changed -= Render;
         Close();
     }
@@ -183,6 +199,12 @@ public sealed partial class PanelWindow : Window
 
     private static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>Sets a tooltip only when its text changes, so one that's open doesn't close on every render.</summary>
+    private static void SetTip(DependencyObject element, string? text)
+    {
+        if (!Equals(ToolTipService.GetToolTip(element), text)) ToolTipService.SetToolTip(element, text);
+    }
+
     private DisplayState? Selected => _model.ForTab(_model.SelectedTab);
 
     private void Render()
@@ -203,20 +225,21 @@ public sealed partial class PanelWindow : Window
 
     private void RenderMain()
     {
-        SummaryText.Text = _model.Summary;
         RenderPending();
         RenderTabs();
 
         var d = Selected;
         bool builtInTab = _model.SelectedTab == AppModel.BuiltInTab;
         var on = d is { Info.IsActive: true } ? d : null;
+        double? brightness = on is null ? null : _model.BrightnessFor(on);
 
-        OffCard.Visibility = Show(builtInTab && d is { Info.IsActive: false });
-        OffText.Text = OffMessage();
+        // A switched-off built-in display shows only its own card.
+        BrightnessModule.Visibility = Show(brightness is not null);
         DisplayModule.Visibility = Show(on?.Current is not null);
         ColorModule.Visibility = Show(on is not null);
         BuiltInModule.Visibility = Show(builtInTab && d is not null);
 
+        if (brightness is { } level) RenderBrightness(level);
         if (on is { Current: { } current }) RenderDisplay(on, current);
         if (on is not null) RenderColor(on);
         if (builtInTab && d is not null) RenderBuiltIn(d);
@@ -227,7 +250,7 @@ public sealed partial class PanelWindow : Window
         var pending = _model.Pending;
         bool show = pending is not null && pending.Tab == _model.SelectedTab;
         PendingBanner.Visibility = Show(show);
-        if (pending is not null) PendingText.Text = $"Going back in {pending.SecondsLeft} s";
+        if (pending is not null) PendingText.Text = $"{pending.SecondsLeft} s";
 
         // Keep has the focus, so Enter or Space keeps the change.
         if (show && !_hadPending) DispatcherQueue.TryEnqueue(() => KeepButton.Focus(FocusState.Programmatic));
@@ -249,6 +272,40 @@ public sealed partial class PanelWindow : Window
             foreach (var t in tabs) TabPicker.Items.Add(new SegmentedItem { Content = t.Label });
         }
         TabPicker.SelectedIndex = _tabIds.IndexOf(_model.SelectedTab);
+    }
+
+    private void RenderBrightness(double level)
+    {
+        int percent = (int)Math.Round(level * 100);
+        BrightnessSlider.Value = percent;
+        BrightnessValue.Text = $"{percent}%";
+    }
+
+    /// <summary>The level that suits the time of day where this PC's time zone is (by the clock when it isn't known).</summary>
+    private void UpdateSuggestion()
+    {
+        _suggestion = Daylight.Suggestion(DateTimeOffset.Now, TimeZoneInfo.Local);
+        string period = _suggestion.Period switch
+        {
+            DayPeriod.Day => "daytime",
+            DayPeriod.Evening => "the evening",
+            _ => "night",
+        };
+        string percent = $"{(int)Math.Round(_suggestion.Level * 100)}%";
+        SetTip(BrightnessSlider, $"The mark: {percent} for {period}");
+        AutomationProperties.SetHelpText(BrightnessSlider, $"{percent} suits {period}");
+        PlaceMark();
+    }
+
+    /// <summary>Puts the mark under the track at the suggested level. The thumb's centre travels 10 px in from each end.</summary>
+    private void PlaceMark()
+    {
+        const double inset = 10, half = 4;
+        double width = BrightnessSlider.ActualWidth;
+        SuggestionMark.Visibility = Show(width > 2 * inset);
+        if (width <= 2 * inset) return;
+        Canvas.SetLeft(SuggestionMark, inset + (width - 2 * inset) * _suggestion.Level - half);
+        Canvas.SetTop(SuggestionMark, BrightnessSlider.ActualHeight / 2 + 9);   // just under the thumb
     }
 
     private void RenderDisplay(DisplayState d, DisplayMode current)
@@ -310,10 +367,16 @@ public sealed partial class PanelWindow : Window
     private void ShowSize(DisplayState d, DisplayMode current, int percent, int recommended)
     {
         SizeValue.Text = ModeModel.LooksLike(current.Resolution, percent).ToString();
-        ScaleTag.Text = percent == recommended ? $"{percent}% · recommended" : $"{percent}%";
-        SizeNote.Text = current.Resolution != d.Model.Native ? "Not native: the screen stretches it, so it looks soft"
+        ScaleTag.Text = $"{percent}%";
+        bool native = current.Resolution == d.Model.Native;
+        string note = !native ? "Not native: the screen stretches it, so it looks soft"
             : percent > 100 ? $"Scaled {percent}%: drawn at {current.Resolution} for sharp text"
             : "Native at 100%: the most space";
+        if (percent == recommended) note += " (Windows recommends this scale)";
+        // Not native: a warning next to Size says why. Otherwise the scale tag explains itself.
+        SizeWarning.Visibility = Show(!native);
+        SetTip(SizeWarning, native ? null : note);
+        SetTip(ScaleTagBorder, native ? note : null);
     }
 
     private void RenderColor(DisplayState d)
@@ -324,40 +387,28 @@ public sealed partial class PanelWindow : Window
         string profile = ColorProfiles.DisplayName(d.Info);
 
         AccurateToggle.IsOn = on;
-        AccurateSubtitle.Text = !on ? $"Off: colors aren't adjusted for this {kind}"
-            : color.Kind == ColorKind.Applied ? $"Matched to this {kind} by Windows color management"
-            : color.Message;
+        // The profile, and how it's going when it isn't simply applied.
+        string details = $"Uses {profile}, made from the {kind}";
+        if (on && color.Kind != ColorKind.Applied && color.Message.Length > 0) details += $"\n{color.Message}";
+        SetTip(AccurateToggle, details);
 
-        bool applied = on && color.Kind is ColorKind.Applied or ColorKind.Partial;
         bool needsSetup = on && color.Kind is ColorKind.NeedsSetup or ColorKind.Failed;
-        ProfileRow.Visibility = Show(applied || needsSetup);
+        bool warn = on && color.Kind is ColorKind.Partial or ColorKind.Failed;
         CompareButton.Visibility = Show(on && color.Kind == ColorKind.Applied);
         SetupButton.Visibility = Show(needsSetup);
         SetupButton.Content = color.Kind == ColorKind.Failed ? "Try again" : "Set up";
-        ProfileText.Text = _model.Comparing == d.Info.Id ? "Showing colors without correction"
-            : needsSetup ? $"{profile}, made from the {kind}. Not installed yet"
-            : $"{profile}, made from the {kind}";
+        ColorWarning.Visibility = Show(warn);
+        SetTip(ColorWarning, warn ? color.Message : null);
     }
 
     private void RenderBuiltIn(DisplayState b)
     {
         bool on = b.Info.IsActive;
-        string? monitor = _model.MonitorNames.FirstOrDefault();
         BuiltInToggle.IsOn = on;
         // Never switch off the only screen.
         BuiltInToggle.IsEnabled = !on || _model.HasMonitor;
-        BuiltInSubtitle.Text = on ? (_model.HasMonitor ? "On" : "On · the only display")
-            : _model.Settings.AutoOffBuiltIn && monitor is not null ? $"Off while {monitor} is connected"
-            : "Off";
+        SetTip(BuiltInRow, BuiltInToggle.IsEnabled ? null : "It’s the only display, so it stays on");
         AutoOffToggle.IsOn = _model.Settings.AutoOffBuiltIn;
-    }
-
-    private string OffMessage()
-    {
-        string? monitor = _model.MonitorNames.FirstOrDefault();
-        return _model.Settings.AutoOffBuiltIn && monitor is not null
-            ? $"It’s off because {monitor} is connected, and comes back on when you unplug the monitor."
-            : "Switch it back on below.";
     }
 
     private void RenderSettings()
@@ -375,6 +426,14 @@ public sealed partial class PanelWindow : Window
         _sizeTimer.Stop();
         _model.SelectedTab = _tabIds[i];
         Render();
+    }
+
+    private void OnBrightnessChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        BrightnessValue.Text = $"{(int)Math.Round(e.NewValue)}%";
+        // Live while dragging: the model sends only the newest value to the display.
+        if (_rendering || Selected is not { Info.IsActive: true } d) return;
+        _model.SetBrightness(d, e.NewValue / 100);
     }
 
     private void OnSizeChanged(object sender, RangeBaseValueChangedEventArgs e)

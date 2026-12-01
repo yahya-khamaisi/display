@@ -14,6 +14,7 @@ struct PanelView: View {
         }
         .frame(width: Metrics.width)
         .focusEffectDisabled()
+        .onAppear { model.panelOpened() }
     }
 }
 
@@ -25,9 +26,8 @@ struct MainPage: View {
         if let p = model.pending, p.tab == model.selectedTab { pendingBanner(p) }
         if model.tabs.count > 1 { picker }
         if let tab = model.tabs.first(where: { $0.id == model.selectedTab }) {
-            if tab.isBuiltin && !model.builtInOn {
-                offCard
-            } else if let d = model.display(for: tab.id) {
+            if !(tab.isBuiltin && !model.builtInOn), let d = model.display(for: tab.id) {
+                BrightnessModule(display: d)
                 DisplayModule(display: d)
                 ColorModule(display: d)
             }
@@ -37,24 +37,16 @@ struct MainPage: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            AppIconTile(size: 28)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Open Display").font(.system(size: 13, weight: .semibold))
-                Text(model.summary).font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 4)
-        .frame(height: 32)
+        Text("Open Display")
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 4)
+            .frame(height: 28)
     }
 
     private func pendingBanner(_ p: PendingChange) -> some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Keep these settings?").fontWeight(.semibold)
-                Text("Going back in \(p.secondsLeft) s").font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
-            }
+            Text("Keep Changes?").fontWeight(.semibold)
+            Text("\(p.secondsLeft) s").foregroundStyle(.secondary).monospacedDigit()
             Spacer()
             Button("Revert") { model.revert() }
                 .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
@@ -77,50 +69,21 @@ struct MainPage: View {
         .controlSize(.large)
     }
 
-    private var offCard: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "laptopcomputer").font(.system(size: 26)).foregroundStyle(.secondary)
-            Text("Built-in Display Is Off").fontWeight(.semibold)
-            Text(offText).font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 20)
-        .padding(.horizontal, 16)
-        .background(.quinary, in: .rect(cornerRadius: Metrics.radius, style: .continuous))
-    }
-
-    private var offText: String {
-        if model.lidClosed { return "The lid is closed. Open it to turn the built-in display on." }
-        guard model.settings.autoOffBuiltIn, let name = model.monitorNames.first else { return "Switch it back on below." }
-        return "It’s off because \(name) is connected, and comes back on when you unplug the monitor."
-    }
-
     private var builtInModule: some View {
         Module {
-            ToggleRow(title: "Built-in Display", subtitle: builtInSubtitle,
+            ToggleRow(title: "Built-in Display",
                       isOn: Binding(get: { model.builtInOn }, set: { model.setBuiltIn($0) }))
                 .disabled((model.lidClosed && !model.builtInOn) || (model.builtInOn && !model.hasMonitor))
-            ToggleRow(title: "Turn Off When a Monitor Connects", subtitle: "Comes back on when it’s unplugged",
+            ToggleRow(title: "Turn Off With a Monitor",
                       isOn: Binding(get: { model.settings.autoOffBuiltIn }, set: { model.setAutoOff($0) }))
+                .help("Turns the built-in display off while a monitor is connected, and back on when it’s unplugged")
         }
-    }
-
-    private var builtInSubtitle: String {
-        if model.builtInOn { return model.hasMonitor ? "On" : "On · the only display" }
-        if model.lidClosed { return "Off · lid closed" }
-        if model.settings.autoOffBuiltIn, let name = model.monitorNames.first { return "Off while \(name) is connected" }
-        return "Off"
     }
 
     private var footer: some View {
         HStack(spacing: 2) {
-            Button("Displays Settings…") { model.openDisplaysSettings() }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .font(.system(size: 12))
-                .padding(.horizontal, 4)
             Spacer()
+            FooterButton(symbol: "display", label: "Displays Settings…") { model.openDisplaysSettings() }
             FooterButton(symbol: "gearshape", label: "Settings") { model.page = .settings }
                 .keyboardShortcut(",", modifiers: .command)
             FooterButton(symbol: "power", label: "Quit Open Display") { NSApp.terminate(nil) }
@@ -145,21 +108,21 @@ struct DisplayModule: View {
                     HStack(spacing: 6) {
                         Text("Size")
                         Spacer()
-                        if pos.stop.isHiDPI { Tag(text: "HiDPI") }
+                        if pos.output != display.model.native {
+                            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(sizeNote(pos))
+                        } else if pos.stop.isHiDPI {
+                            Tag(text: "HiDPI").help(sizeNote(pos))
+                        }
                         Text(pos.stop.size.description).foregroundStyle(.secondary).monospacedDigit()
                     }
-                    TickSlider(count: stops.count, index: index, label: "Size") { i in
-                        if stops.indices.contains(i) { model.setStop(display, stops[i]) }
+                    HStack(spacing: 8) {
+                        Image(systemName: "textformat.size.larger").foregroundStyle(.secondary).help("Larger Text")
+                        TickSlider(count: stops.count, index: index, label: "Size") { i in
+                            if stops.indices.contains(i) { model.setStop(display, stops[i]) }
+                        }
+                        Image(systemName: "textformat.size.smaller").foregroundStyle(.secondary).help("More Space")
                     }
                     .frame(height: 26)
-                    HStack {
-                        Text("Larger Text")
-                        Spacer()
-                        Text("More Space")
-                    }
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text(sizeNote(pos)).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, 8)
@@ -199,6 +162,76 @@ struct DisplayModule: View {
     }
 }
 
+extension BrightnessSuggestion {
+    /// How the panel names the period in tooltips.
+    var periodName: String {
+        switch period {
+        case .day: "daytime"
+        case .evening: "the evening"
+        case .night: "night"
+        }
+    }
+}
+
+/// Brightness for one display. The mark under the slider shows the level that suits the
+/// time of day; only the person moves the slider.
+struct BrightnessModule: View {
+    @EnvironmentObject var model: AppModel
+    let display: Display
+
+    var body: some View {
+        if let value = model.brightness[display.id] {
+            // Redrawn every minute so the mark moves at sunset and at night.
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let s = model.suggestion(at: context.date)
+                Module {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Brightness")
+                            Spacer()
+                            Text(percent(value)).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        HStack(spacing: 8) {
+                            Image(systemName: "sun.min").foregroundStyle(.secondary)
+                            Slider(value: Binding(get: { value }, set: { model.setBrightness(display, $0) }), in: 0...1)
+                                .labelsHidden()
+                                .accessibilityLabel("Brightness")
+                                .accessibilityHint("\(percent(s.level)) suits \(s.periodName)")
+                                .overlay { SuggestionMark(level: s.level) }
+                                .help("The mark: \(percent(s.level)) for \(s.periodName)")
+                            Image(systemName: "sun.max").foregroundStyle(.secondary)
+                        }
+                        .frame(height: 26)
+                    }
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+                }
+            }
+        }
+    }
+
+    private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
+}
+
+/// A small mark under the slider's track at the suggested level.
+private struct SuggestionMark: View {
+    let level: Double
+    /// The knob's half-width: the track's ends sit this far in from the slider's edges.
+    private let inset: CGFloat = 10
+
+    var body: some View {
+        GeometryReader { g in
+            Image(systemName: "arrowtriangle.up.fill")
+                .font(.system(size: 6))
+                .foregroundStyle(.tint)
+                .position(x: inset + (g.size.width - 2 * inset) * level, y: g.size.height + 2)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Accurate Color for one display.
 struct ColorModule: View {
     @EnvironmentObject var model: AppModel
@@ -207,22 +240,18 @@ struct ColorModule: View {
     var body: some View {
         let on = model.accurate(display)
         Module {
-            ToggleRow(title: "Accurate Color",
-                      subtitle: on ? "Matched to this \(kind) by macOS ColorSync" : "Off: macOS picks the profile",
-                      isOn: Binding(get: { on }, set: { model.setAccurate(display, $0) }))
-            if on {
-                Row(title: "Profile", subtitle: model.comparing == display.id
-                    ? "Showing colors without correction"
-                    : "\(model.profileName(display)), made from the \(kind)") {
-                    Button("Hold to Compare") {}
+            Row(title: "Accurate Color") {
+                if on {
+                    Button("Compare") {}
                         .buttonStyle(HoldButtonStyle { model.compare(display, pressing: $0) })
-                        .help("Shows the colors without correction while you hold it")
+                        .help("Hold to see the colors without correction")
                 }
+                Toggle("Accurate Color", isOn: Binding(get: { on }, set: { model.setAccurate(display, $0) }))
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    .help("Uses \(model.profileName(display)), made from the \(display.isBuiltin ? "display" : "monitor")")
             }
         }
     }
-
-    private var kind: String { display.isBuiltin ? "display" : "monitor" }
 }
 
 struct SettingsPage: View {
@@ -232,17 +261,8 @@ struct SettingsPage: View {
         PageHeader(title: "Settings") { model.page = .main }
         Module {
             ToggleRow(title: "Open at Login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
-            ToggleRow(title: "Restore After Reconnect", subtitle: "Puts back size, resolution, refresh rate and color",
-                      isOn: $model.settings.restoreOnReconnect)
-        }
-        Text("When Open Display quits, it turns the built-in display back on.")
-            .font(.system(size: 11)).foregroundStyle(.secondary)
-            .padding(.horizontal, Metrics.inset)
-            .fixedSize(horizontal: false, vertical: true)
-        HStack {
-            Spacer()
-            Button("Quit Open Display") { NSApp.terminate(nil) }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            ToggleRow(title: "Restore After Reconnect", isOn: $model.settings.restoreOnReconnect)
+                .help("Puts back size, resolution, refresh rate and color when a display reconnects")
         }
     }
 }

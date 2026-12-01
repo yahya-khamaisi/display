@@ -15,16 +15,21 @@ struct SavedMode: Codable, Equatable {
 struct DisplayPrefs: Codable, Equatable {
     var mode: SavedMode?
     var accurateColor = true
+    /// Brightness (0...1) for a monitor Open Display dims in software, because it doesn't
+    /// take brightness over DDC. Monitors that do keep their own setting.
+    var brightness: Double?
 
-    init(mode: SavedMode? = nil, accurateColor: Bool = true) {
+    init(mode: SavedMode? = nil, accurateColor: Bool = true, brightness: Double? = nil) {
         self.mode = mode
         self.accurateColor = accurateColor
+        self.brightness = brightness
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         mode = try c.decodeIfPresent(SavedMode.self, forKey: .mode)
         accurateColor = try c.decodeIfPresent(Bool.self, forKey: .accurateColor) ?? true
+        brightness = try c.decodeIfPresent(Double.self, forKey: .brightness)
     }
 }
 

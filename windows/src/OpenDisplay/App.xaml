@@ -8,31 +8,6 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- The Open Display icon's colours: the same values as the macOS app icon. -->
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Light">
-                    <LinearGradientBrush x:Key="IconTileBrush" StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Offset="0" Color="#FFFFFF" />
-                        <GradientStop Offset="1" Color="#DFE3EA" />
-                    </LinearGradientBrush>
-                    <SolidColorBrush x:Key="IconTileStrokeBrush" Color="#14000000" />
-                    <SolidColorBrush x:Key="IconGlyphBrush" Color="#2B2F38" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <LinearGradientBrush x:Key="IconTileBrush" StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Offset="0" Color="#4A4E5B" />
-                        <GradientStop Offset="1" Color="#1A1C21" />
-                    </LinearGradientBrush>
-                    <SolidColorBrush x:Key="IconTileStrokeBrush" Color="Transparent" />
-                    <SolidColorBrush x:Key="IconGlyphBrush" Color="#ECEEF3" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="IconTileBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="IconTileStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="IconGlyphBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-
             <!-- One spacing system, the same as the macOS panel: 12 px edge, 8 px between
                  modules, 12 px inside a module. Corners follow Windows 11 (8 px cards). -->
             <x:Double x:Key="PanelWidth">360</x:Double>
@@ -53,11 +28,6 @@
                 <Setter Property="ColumnSpacing" Value="12" />
             </Style>
 
-            <Style x:Key="Subtitle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Setter Property="TextWrapping" Value="Wrap" />
-            </Style>
-
             <!-- A switch with no "On"/"Off" text, sitting at the end of a row. -->
             <Style x:Key="RowToggle" TargetType="ToggleSwitch">
                 <Setter Property="OnContent" Value="" />
@@ -67,7 +37,7 @@
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
 
-            <!-- Borderless icon and text buttons for the footer and page headers. -->
+            <!-- Borderless icon buttons for the footer and page headers. -->
             <Style x:Key="SubtleButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="Transparent" />
