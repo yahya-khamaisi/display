@@ -1,53 +1,40 @@
-# Lucent: behaviour spec
+# Open Display: behaviour spec
 
-Each feature, how it behaves, and the macOS API behind it. Every feature is free.
+Each feature, how it behaves on both systems, and the API behind it. The two versions share behaviour, wording and settings keys; the logic is written twice (`macos/OpenDisplay/Logic`, `windows/src/OpenDisplay.Core`) and tested on both sides with the same real monitor data.
 
-## 1. Features and APIs
+## 1. Features
 
-| Feature | Behaviour | API |
+| Feature | Behaviour | macOS | Windows |
+|---|---|---|---|
+| Display list | Built-in first, then monitors. The built-in keeps its tab while it's off. Updates on every change, acting once a burst of changes has settled (about half a second). | `CGGetActiveDisplayList`, `CGDisplayRegisterReconfigurationCallback` | `QueryDisplayConfig`; `WM_DISPLAYCHANGE` and resume from sleep, heard by the tray icon's window |
+| Display identity | Settings are kept per display under an id that survives reconnects and restarts. | `CGDisplayCreateUUIDFromDisplayID` | Monitor device instance from `DISPLAYCONFIG_TARGET_DEVICE_NAME.monitorDevicePath` |
+| Size | A slider from Larger text to More space. Only sizes with the panel's shape (the native aspect ratio) are offered, so 4:3 sizes don't crowd out 16:9 ones. | HiDPI and 1× modes from MonitorPanel, which lists every size System Settings shows; CoreGraphics drops some HiDPI sizes once you leave them | Display scale steps (100–500%) relative to Windows' recommended step: `DisplayConfigGet/SetDeviceInfo` types −3 and −4 (undocumented, what Settings uses) |
+| Resolution | What the display is sent. Native first, marked "(native)". A non-native resolution is noted as soft. | MonitorPanel `setModeNumber:` | `EnumDisplaySettings`, `ChangeDisplaySettingsEx` (24-bit or deeper, no interlaced modes) |
+| Refresh rate | Rates offered at the current resolution, lowest first. Changing resolution keeps the rate when it can, otherwise picks the highest. | same | same |
+| Keep or Revert | Resolution and refresh changes wait 15 s for Keep, then revert. Enter keeps. A change Open Display made itself is never mistaken for a reconnect for 4 s. | — | — (Escape reverts; the panel stays open until it's settled) |
+| Accurate colour | A display profile made from the display's EDID (primaries, white point, gamma) is assigned, and the system converts every app's colours to it. Hold to compare shows uncorrected colours while held. On by default. | macOS builds that profile itself (the "factory" profile); Open Display keeps it assigned and clears other overrides through `ColorSyncDeviceSetCustomProfiles` | Open Display builds the same ICC v2 matrix/TRC profile (primaries adapted to D50 with Bradford), installs it (`InstallColorProfile`, one permission prompt if the colour folder needs it), makes it the default (`ColorProfileAddDisplayAssociation`, or the `Wcs*` calls on older Windows 10) and turns on automatic colour management (`DisplayConfigSetDeviceInfo` type 17, Windows 11 24H2+) |
+| Built-in display | A switch, plus "Turn off when a monitor connects". Never switches off the only screen. Switching it on by hand while a monitor is connected holds until the set of monitors changes. Open Display turns back on what it turned off when the monitor is unplugged and when it quits. | `CGSConfigureDisplayEnabled` (SkyLight, private, looked up at run time); lid state from IOKit | `SetDisplayConfig` with `SDC_TOPOLOGY_EXTERNAL` / `SDC_TOPOLOGY_EXTEND`, as Win+P does |
+| Restore after reconnect | When a display arrives, its saved resolution, refresh rate, size and colour are put back. | — | — |
+| Start at login | | `SMAppService.mainApp` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, started with `--tray` |
+| Settings | JSON, written atomically. | `~/Library/Application Support/Open Display/config.json` | `%APPDATA%\Open Display\settings.json` |
+| Self-test | `--selftest` lists what the app sees and checks it, changing nothing. Exit code 0 when every check passes. | prints to the terminal (`--json` for JSON) | prints to the terminal it was started from and writes `%LOCALAPPDATA%\Open Display\self-test.txt` |
+
+## 2. The panel
+
+One panel, the same on both systems: header (icon, name, display count), the Keep/Revert banner, a tab per display, then Size, Resolution and Refresh rate, Accurate colour, and for laptops the built-in display. A footer opens the system's display settings, Settings and Quit. Settings is a page inside the panel: start at login and restore after reconnect.
+
+| | macOS | Windows |
 |---|---|---|
-| Display list | Online displays, built-in first, then external, then virtual. Updates on every reconfiguration. | `CGGetOnlineDisplayList`, `CGDisplayRegisterReconfigurationCallback` |
-| Resolution | Every mode, including duplicate low-resolution ones. One entry per size and scale. Favourites are cycled with ⌃⌥← / →. | `CGDisplayCopyAllDisplayModes` + `kCGDisplayShowDuplicateLowResolutionModes`, `CGConfigureDisplayWithDisplayMode` |
-| Refresh rate | Rates offered at the current size. | same |
-| Notch | Switches between the full-height and letterboxed version of the same width. | mode list |
-| Flexible HiDPI | Creates a HiDPI virtual screen at the panel's pixel size and mirrors the real display onto it. The resolution list then shows the virtual screen's modes. | `CGVirtualDisplay`, `CGConfigureDisplayMirrorOfDisplay` |
-| Rotation | 0/90/180/270. | `MPDisplay setOrientation:` (MonitorPanel, private) |
-| Main display / arrangement | Drag to arrange, with snapping to the nearest edge. | `CGConfigureDisplayOrigin` |
-| Mirroring | Mirror all, or one display of another. | `CGConfigureDisplayMirrorOfDisplay` |
-| Brightness: native | Built-in and Apple displays. | `DisplayServicesGet/SetBrightness` (private) |
-| Brightness: DDC | VCP 0x10 over I²C. Writes are coalesced while dragging. | `IOAVServiceWriteI2C/ReadI2C` (private), DCPAVServiceProxy matched to the display by vendor/product/serial |
-| Brightness: software | Gamma-table multiplier. | `CGSetDisplayTransferByTable` |
-| Dim to Black | The bottom 15% of the combined slider is software dimming below the hardware minimum. | gamma |
-| XDR Boost | A click-through, screen-saver-level Metal window clears to EDR grey > 1.0 with a multiply blend. Capped at 3.2× (about 1600 nits). | `CAMetalLayer.wantsExtendedDynamicRangeContent`, `compositingFilter = multiplyBlendMode` |
-| Image adjustments | Contrast, gamma, Kelvin temperature, RGB gains and invert, combined into one 256-entry table with the dim factor. | `CGSetDisplayTransferByTable` |
-| DDC controls | Contrast 0x12, volume 0x62, mute 0x8D, input 0x60, power 0xD6 (standby = 4). | IOAVService |
-| Colour profile | Any installed ICC profile. | `ColorSyncDeviceSetCustomProfiles` |
-| XDR presets | Reference modes on Apple XDR and Studio displays. | `MPDisplay presets / setActivePreset:` (private) |
-| Night Shift | System Night Shift on and off. | `CBBlueLightClient` (CoreBrightness, private) |
-| Anti-PWM | Turns off temporal dithering on the framebuffer when the Mac allows it. | `IORegistryEntrySetCFProperty("enableDither")` |
-| Disconnect / reconnect | Switches a display off without unplugging it. Lucent remembers what it switched off and turns it back on at quit. | `CGSConfigureDisplayEnabled` (SkyLight, private) |
-| Connection rules | Turn off built-in with external; reconnect on wake; keep only one display on. | the above + `NSWorkspace.didWakeNotification` |
-| Protection | Saves mode, origin, rotation and profile per display, and restores them 1.5 s after a reconfiguration if any changed. | reconfiguration callback |
-| Virtual screens | Any size with a ladder of scaled modes. HiDPI, 30/60/120 Hz. Connect at login. Stable serials so names survive relaunches. | `CGVirtualDisplay` (CoreGraphics, private) |
-| Groups | Sync brightness (optionally in nits from each display's peak) and image adjustments. | — |
-| Auto brightness | External displays follow the built-in ambient-light brightness. | polling `DisplayServicesGetBrightness` |
-| Brightness keys | Intercepts brightness keys only when the pointer is over a display macOS can't dim itself. | `CGEventTap` on system-defined events (needs Accessibility) |
-| Shortcuts | ⌃⌥↑↓ brightness, ⌃⌥←→ resolution, ⌃⌥=/− volume, ⌃⌥R reconnect, ⌃⌥P PiP. | Carbon `RegisterEventHotKey` |
-| OSD | Modern (glass capsule) or classic. Broadcast to other apps as `com.yahyakhamaisi.lucent.osd`. | `NSPanel`, `DistributedNotificationCenter` |
-| PiP / streaming | Display or window capture, excluding Lucent's own windows. Flip, rotate, sharpen, `.cube` LUT, fps, opacity, click-through, hide from capture, full-screen streaming to another display. | ScreenCaptureKit, `CALayer.filters` with Core Image |
-| TVs | SSDP discovery, then LG SSAP over WSS 3001 (pairing prompt, client key saved), Samsung remote channel over WSS 8002 (token saved), Philips JointSpace v1, Yamaha YXC. | `URLSessionWebSocketTask`, UDP sockets |
-| CLI | `lucent …` is a shell shim that runs `Lucent cli …`, which forwards to the running app and prints the reply. | `DistributedNotificationCenter` |
-| URL scheme | `lucent://<command>?<option>=<value>`. | `kAEGetURL` |
-| HTTP | `127.0.0.1:<port>/<command>?…`, plain-text reply. Local only. | `NWListener` |
-| Shortcuts | Set/Get Brightness, Set Resolution, Set XDR Boost, Connect Virtual Screen, Disconnect Display, Run Command. | App Intents |
-| Event scripts | Per display: on connect, disconnect, sleep and wake. Each is a shell command, a `lucent …` command or `shortcut: Name`. | `Process`, `shortcuts run` |
-| EDID | Read from the IORegistry, then export. Overrides go to `/Library/Displays/.../Overrides` (name, scale-resolutions, IODisplayEDID) with an admin prompt. | IOKit, `NSAppleScript` |
-| Diagnostics | Mode, pixels, refresh, EDR headroom, vendor/product/serial, DDC status, EDID, console with command input. | — |
+| Container | `MenuBarExtra` window, Liquid Glass on macOS 26 | Borderless, always-on-top window with Acrylic, placed by the tray icon inside the work area; hides when it loses focus, like a flyout |
+| Controls | Segmented picker, `NSSlider` with tick marks, menu picker, switches | Toolkit `Segmented`, `Slider` with ticks, `ComboBox`, `ToggleSwitch` (refresh rates use a list past five) |
+| Wording | Title case (Apple) | Sentence case (Windows) |
+| Spacing | 12 pt edge, 8 pt between modules, 12 pt inside, 16 pt corners | Same spacing, 8 px corners (Windows 11 cards) |
+| Icon | Icon Composer `.icon`, light and dark | `OpenDisplay.ico` (light tile); tray glyph in black or white to match the taskbar |
 
-## 2. Known limits
+## 3. Known limits
 
-- Apple silicon only for DDC. Intel Macs keep native and software brightness.
-- HDMI-CEC isn't implemented. Lucent controls TVs over the network instead.
-- Colour encoding (RGB/YCbCr, range, chroma) has no public or stable private setter on Apple silicon, so Lucent doesn't change it.
-- Apple silicon honours fewer display-override keys than Intel. Flexible HiDPI is the dependable way to get custom HiDPI sizes there.
-- Builds are signed ad hoc, so macOS asks again for Accessibility and Screen Recording after each rebuild.
+- **macOS:** MonitorPanel and `CGSConfigureDisplayEnabled` are private. Both are loaded at run time: without MonitorPanel, sizes come from CoreGraphics; without the switch, the built-in controls hide.
+- **macOS:** at 60 Hz some monitors offer fewer sizes, so the Size slider can show fewer steps than at their top refresh rate.
+- **Windows:** the display-scale calls are undocumented, but they're what Settings itself uses. When Windows doesn't report a scale, the Size slider hides.
+- **Windows:** colour correction for every app needs Windows 11 24H2 or later and a driver that supports it. Otherwise the profile is still the default, and colour-managed apps use it. Type 17 (`SET_WCG_STATE`) comes from the 24H2 SDK headers; Microsoft's page for it is gone, so the app checks support at run time.
+- **Windows:** the laptop lid isn't watched. Windows itself handles a closed lid.

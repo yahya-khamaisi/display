@@ -1,0 +1,70 @@
+name: Build
+
+# Builds and tests both versions of Open Display on every push and pull request.
+# The Windows app is published as a self-contained folder for x64 and ARM64; download it
+# from the run's Artifacts and start OpenDisplay.exe (no install needed).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    name: Shared logic tests (C#)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test EDID, colour profile, modes, settings and the built-in rule
+        run: dotnet test windows/tests/OpenDisplay.Core.Tests --logger "console;verbosity=normal"
+
+  windows:
+    name: Windows app (${{ matrix.platform }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x64
+            rid: win-x64
+          - platform: ARM64
+            rid: win-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        run: >
+          dotnet publish windows/src/OpenDisplay/OpenDisplay.csproj
+          -c Release -r ${{ matrix.rid }} -p:Platform=${{ matrix.platform }} --self-contained
+          -o out/OpenDisplay
+      - name: Self-test (x64 only, changes nothing)
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: |
+          # Runners have no real monitor, so failed checks are expected; this proves the app starts
+          # and its display code runs. The report is in the log either way.
+          $p = Start-Process out/OpenDisplay/OpenDisplay.exe -ArgumentList '--selftest' -Wait -PassThru
+          Get-Content "$env:LOCALAPPDATA/Open Display/self-test.txt"
+          "exit code $($p.ExitCode)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenDisplay-${{ matrix.rid }}
+          path: out/OpenDisplay
+          if-no-files-found: error
+
+  macos:
+    name: macOS logic tests (Swift)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test mode grouping, settings and the built-in rule
+        working-directory: macos
+        run: swift test

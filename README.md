@@ -1,97 +1,100 @@
-# Lucent
+# Open Display
 
-A native macOS menu-bar app for everything about your displays: resolution and HiDPI, brightness beyond the hardware limits, XDR boost, virtual screens, Picture in Picture, display protection, DDC control, TVs and automation. It's free, with no account, trial or subscription, and the whole app lives in one menu-bar panel.
+Resolution, size, refresh rate and accurate colour for every display, on macOS and Windows. Open Display is one small panel in the menu bar or the notification area. It's free, with no account and no network access.
 
-<p>
-  <img src="docs/main-light.png" width="300" alt="Lucent panel in light mode">
-  <img src="docs/main-dark.png" width="300" alt="Lucent panel in dark mode">
-</p>
+## What it does
 
-## Features
+- **Size:** how big everything looks, on a slider from *Larger text* to *More space*.
+  - On a Mac these are the HiDPI sizes: 2048 × 1152 HiDPI on a 1440p monitor, drawn at 4096 × 2304 for sharp text.
+  - On Windows this is the display scale: 2560 × 1440 at 125% looks like 2048 × 1152.
+- **Resolution and refresh rate:** what the display is sent. Each change waits 15 seconds for **Keep**, then goes back by itself, so a mode the display can't show fixes itself.
+- **Accurate colour:** every display reports its real red, green, blue and white in its EDID. Open Display sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it. **Hold to compare** shows the colours without correction.
+- **Built-in display:** switch a laptop's own screen off and on, or have it turn off while a monitor is connected. It always comes back on when the monitor is unplugged or Open Display quits.
+- **Restore after reconnect:** puts back size, resolution, refresh rate and colour when a display reconnects.
+- **Start at login:** Open at Login on macOS, Start with Windows on Windows.
 
-- **Resolution:** a resolution slider, favourites (⌃⌥← / → cycles them), every HiDPI and low-resolution mode, refresh rate, rotation, notch on or off, and main display.
-- **Flexible HiDPI:** any external display gets sharp HiDPI sizes. Lucent creates a HiDPI virtual screen behind the display and mirrors the display onto it.
-- **Brightness:**
-  - Apple displays use native control.
-  - External monitors use DDC/CI on Apple silicon.
-  - Everything else, including TVs and virtual screens, uses software dimming.
-  - **Dim to Black** continues past the hardware minimum.
-- **XDR Boost:** lifts the whole desktop to up to 1600 nits on XDR and HDR panels.
-- **Hardware control (DDC):** contrast, volume, input source and standby.
-- **Image adjustments:** contrast, gamma, colour temperature (Night Shift for TVs), RGB balance and invert, applied in software on any display.
-- **Colour:** profile picker, Apple XDR reference presets, and Night Shift.
-- **Virtual screens:** any size, aspect ratio, refresh rate and HiDPI, for headless Macs, Screen Sharing, or as a source for Picture in Picture.
-- **Picture in Picture:**
-  - Shows any display or window in a borderless floating window.
-  - Filters: flip (teleprompter), rotate, sharpen, `.cube` 3D LUTs, frame rate, opacity, click-through, hide from screenshots.
-  - Can stream one display full screen on another.
-- **Arrangement & protection:** drag displays to arrange them, with edge snapping. Lucent can also put back your arrangement, resolution, refresh rate, rotation and colour profile when macOS changes them.
-- **Connection:** disconnect or reconnect a display without unplugging it, keep only one display on, turn off the built-in screen when an external display connects, and reconnect everything on wake.
-- **Display groups:** brightness moves together across a group, optionally matched in nits.
-- **Keys & OSD:** the brightness keys work on every display (the one under the pointer). Global shortcuts, plus a modern or classic on-screen display that other apps can show too.
-- **TVs & receivers:** finds devices on your network and controls volume, mute, input and power on LG webOS, Samsung Tizen, Philips (JointSpace) and Yamaha.
-- **Automation:**
-  - The `lucent` command-line tool, `lucent://` URLs and a local HTTP server.
-  - 7 Shortcuts actions.
-  - Commands or Shortcuts that run when a display connects, disconnects, sleeps or wakes.
-- **Diagnostics:** modes, pixels, EDR headroom, DDC status, EDID export and display overrides, plus a console that runs commands.
+Both versions have the same panel: a tab per display, then Size, Resolution, Refresh rate, Accurate colour and, for a laptop, the built-in display. Each uses its own system's controls and wording.
 
-<p>
-  <img src="docs/display-light.png" width="300" alt="Display detail">
-  <img src="docs/settings-dark.png" width="300" alt="Settings in dark mode">
-</p>
+## How each system does it
 
-## Design
+| | macOS | Windows |
+|---|---|---|
+| Panel | Menu bar extra (SwiftUI) | Notification-area flyout (WinUI 3) |
+| Size | HiDPI modes, from the list System Settings uses (MonitorPanel) | Display scale (`DisplayConfigSetDeviceInfo`) |
+| Resolution and refresh rate | MonitorPanel, with CoreGraphics as a fallback | `ChangeDisplaySettingsEx` |
+| Accurate colour | macOS's own EDID profile, kept assigned through ColorSync | The same profile built by Open Display, installed and made the default; automatic colour management converts every app |
+| Built-in display | `CGSConfigureDisplayEnabled` | `SetDisplayConfig`, the same switch as Win+P |
+| Settings file | `~/Library/Application Support/Open Display/config.json` | `%APPDATA%\Open Display\settings.json` |
 
-- **One panel, no windows:** Settings and every tool open as pages inside the menu-bar panel. Picture in Picture is the only floating window, and it has no frame or title bar.
-- **Stock controls:** SwiftUI switches, menus, sliders and capsule buttons, plus Control Center–style sliders and toggles. Liquid Glass on macOS 26 and later. Follows light/dark mode and the system accent colour.
-- **Measured spacing:** a 12pt panel edge, 8pt between sections, 16pt section corners and 30pt rows. The values are in [`DesignSystem.swift`](Lucent/DesignSystem.swift).
-
-## Command line
-
-Install it from **Settings › Automation**, then run:
-
-```bash
-lucent list
-lucent set -n builtin --brightness 40%
-lucent set -n "DELL*" --resolution 2560x1440 --refresh 60
-lucent virtual create --name Desk --size 3840x2160
-lucent pip "Desk"
-```
-
-```bash
-open "lucent://set?display=main&xdr=50"
-curl "http://127.0.0.1:55777/get?display=main&brightness"
-```
-
-Run `lucent help` for the full list.
+[docs/SPEC.md](docs/SPEC.md) has every behaviour and API in detail.
 
 ## Requirements
 
-- macOS 14 Sonoma or later. Liquid Glass appears on macOS 26 and later.
-- DDC hardware control needs an Apple silicon Mac.
-- Xcode 16 or later.
+- **macOS:** macOS 14 Sonoma or later. Building needs Xcode 26, because the app icon is an Icon Composer file.
+- **Windows:** Windows 10 version 2004 or later, x64 or ARM64.
+  - Colour correction in every app needs Windows 11 24H2 or later.
+  - On older versions, only colour-managed apps such as Photoshop and browsers use the profile.
 
 ## Build and run
 
-1. Open `Lucent.xcodeproj`.
+### macOS
+
+1. Open `macos/OpenDisplay.xcodeproj`.
 2. Run. Builds are signed ad hoc, so you don't need to choose a team.
 
-On first launch a welcome panel asks for:
-
-- **Accessibility:** for brightness keys on external displays, and for global shortcuts.
-- **Screen Recording:** for Picture in Picture and streaming.
-
-Local Network access is requested the first time you scan for TVs.
-
-### Design previews
-
-Debug builds can show any page in a borderless panel for screenshots:
-
 ```bash
-Lucent.app/Contents/MacOS/Lucent -preview main dark   # main, display, settings, virtual, arrange, pip, …
+cd macos && swift test
 ```
 
-## How it works
+### Windows
 
-See [docs/SPEC.md](docs/SPEC.md) for each feature and the macOS API behind it. Some features use private macOS APIs, as every app in this category does. They are loaded at runtime, so if a future macOS removes one, only that feature turns off and the app still launches. Lucent isn't sandboxed and can't ship on the Mac App Store.
+Open `windows/OpenDisplay.sln` in Visual Studio 2022 with the *WinUI application development* workload, choose **x64** or **ARM64**, and run **OpenDisplay**.
+
+Or build from the command line with the .NET 8 SDK:
+
+```bash
+dotnet publish windows/src/OpenDisplay/OpenDisplay.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained -o out
+```
+
+`out\OpenDisplay.exe` runs without installing anything.
+
+The shared logic (EDID, colour profile, modes, settings) builds and tests on any system:
+
+```bash
+dotnet test windows/tests/OpenDisplay.Core.Tests
+```
+
+Every push also builds both Windows versions on GitHub Actions. Download them from the run's **Artifacts**.
+
+**First run on Windows:**
+- Windows 11 puts new icons under the **^** in the taskbar. Drag Open Display's icon onto the taskbar to keep it in view.
+- Starting `OpenDisplay.exe` again opens the panel.
+- Setting up accurate colour for a display may ask for permission once, because the profile goes into Windows' colour folder.
+
+### Self-test
+
+Both apps can check what they see without changing anything:
+
+```bash
+"/Applications/Open Display.app/Contents/MacOS/Open Display" --selftest
+```
+
+```bash
+OpenDisplay.exe --selftest
+```
+
+The Windows report also goes to `%LOCALAPPDATA%\Open Display\self-test.txt`, next to `log.txt`.
+
+## Status
+
+- **macOS:** tested on an Apple silicon Mac with an ASUS VG27AQE5A monitor (2560 × 1440, 144 Hz) and the built-in display.
+- **Windows:** the shared logic has unit tests. The app hasn't been run on a real PC yet.
+
+## Repository
+
+```
+macos/      the Mac app (Xcode project) and its logic tests (Swift package)
+windows/    the Windows app (WinUI 3), its core library and tests (.NET 8)
+  tools/    make_icons.py draws the Windows icons from the Mac icon's geometry
+docs/       SPEC.md: each behaviour and the API behind it on both systems
+```

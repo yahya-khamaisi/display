@@ -1,0 +1,354 @@
+import AppKit
+import Combine
+import CoreGraphics
+import ServiceManagement
+import os
+
+let log = Logger(subsystem: "com.yahyakhamaisi.opendisplay", category: "model")
+
+/// A tab in the display picker. The built-in display keeps its tab while it's off.
+struct DisplayTab: Identifiable, Equatable {
+    static let builtInID = "builtin"
+    let id: String
+    let label: String
+    var isBuiltin: Bool { id == Self.builtInID }
+}
+
+/// A resolution or refresh change waiting for Keep or Revert.
+struct PendingChange: Equatable {
+    var tab: String
+    var displayID: CGDirectDisplayID
+    var previous: RawMode
+    var secondsLeft: Int
+}
+
+enum Page { case main, settings }
+
+/// Everything the panel shows and does. One per app.
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+    static let revertSeconds = 15
+
+    @Published var settings: AppSettings { didSet { if settings != oldValue { scheduleSave() } } }
+    @Published private(set) var displays: [Display] = []
+    @Published var selectedTab: String = ""
+    @Published var page: Page = .main
+    @Published private(set) var pending: PendingChange?
+    @Published private(set) var comparing: CGDirectDisplayID?
+    @Published private(set) var builtInOn = false
+    @Published private(set) var lidClosed = false
+    @Published private(set) var profiles: [CGDirectDisplayID: ColorProfiles.Info] = [:]
+    @Published var openAtLogin = SMAppService.mainApp.status == .enabled
+
+    let isLaptop = BuiltInDisplay.isLaptop
+    private(set) var builtInID: CGDirectDisplayID?
+    /// True when Open Display switched the built-in off, so it can switch it back on.
+    private(set) var turnedOffByUs = false
+    /// The person turned the built-in back on by hand while a monitor was connected.
+    private var overridden = false
+    private var knownMonitors = Set<String>()
+    private var knownDisplays = Set<CGDirectDisplayID>()
+    /// When Open Display last changed a display itself, so its own changes aren't taken for reconnects.
+    private var lastOwnChange = Date.distantPast
+    private var uuidRetries = 0
+    private var started = false
+    private var saveWork: DispatchWorkItem?
+    private var changeWork: DispatchWorkItem?
+    private var timer: Timer?
+
+    nonisolated static let settingsURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Open Display", isDirectory: true).appendingPathComponent("config.json")
+
+    private init() {
+        settings = AppSettings.load(from: Self.settingsURL)
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        guard !started else { return }
+        started = true
+        CGDisplayRegisterReconfigurationCallback({ _, flags, _ in
+            guard !flags.contains(.beginConfigurationFlag) else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.displaysChanged() } }
+        }, nil)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppModel.shared.displaysChanged() }
+        }
+        refresh()
+        knownDisplays = Set(displays.map(\.id))
+        knownMonitors = Set(displays.filter { !$0.isBuiltin }.map(\.uuid))
+        // Off at launch with a monitor connected and the rule on: the rule is why, so it
+        // also brings the built-in back when the monitor goes.
+        if isLaptop, builtInID != nil, !builtInOn, hasMonitor, settings.autoOffBuiltIn { turnedOffByUs = true }
+        applyBuiltInRule()
+        applyColorAll()
+    }
+
+    func stop() {
+        if let id = comparing { endCompare(id) }
+        // Never leave the Mac with a dark built-in screen after quitting.
+        if turnedOffByUs, let id = builtInID, !BuiltInDisplay.isActive(id) { BuiltInDisplay.setEnabled(id, true) }
+        try? settings.save(to: Self.settingsURL)
+    }
+
+    private func scheduleSave() {
+        saveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in try? self?.settings.save(to: Self.settingsURL) }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    // MARK: Displays
+
+    func refresh() {
+        let list = Displays.all()
+        if list != displays { displays = list }
+        lidClosed = BuiltInDisplay.lidClosed
+        if let on = list.first(where: \.isBuiltin) {
+            builtInID = on.id
+            if settings.builtInID != on.id { settings.builtInID = on.id }
+        } else if builtInID == nil {
+            builtInID = BuiltInDisplay.findID(remembered: settings.builtInID)
+        }
+        builtInOn = list.contains(where: \.isBuiltin)
+        if !hasMissingUUID, !tabs.contains(where: { $0.id == selectedTab }) {
+            selectedTab = tabs.first(where: { !$0.isBuiltin && displays.first(where: \.isMain)?.uuid == $0.id })?.id
+                ?? tabs.last?.id ?? ""
+        }
+        for d in list { profiles[d.id] = ColorProfiles.info(d.id) }
+    }
+
+    /// Display changes arrive in bursts; act once they settle.
+    func displaysChanged() {
+        changeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.handleChange() }
+        }
+        changeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// Mid-change, macOS can briefly answer without a display's stable id.
+    private var hasMissingUUID: Bool { displays.contains { $0.uuid.hasPrefix("display-") } }
+
+    private func handleChange() {
+        refresh()
+        if hasMissingUUID && uuidRetries < 6 {
+            uuidRetries += 1
+            displaysChanged()
+            return
+        }
+        uuidRetries = 0
+        // Displays are tracked by their system number, which a mode change doesn't touch;
+        // one that went away and came back is a reconnect.
+        let now = Set(displays.map(\.id))
+        let monitors = Set(displays.filter { !$0.isBuiltin }.map(\.uuid))
+        if monitors != knownMonitors { overridden = false }
+        let arrived = now.subtracting(knownDisplays)
+        let ownChange = Date().timeIntervalSince(lastOwnChange) < 4
+        log.notice("displays changed: \(now.count) now, \(arrived.count) arrived, own change: \(ownChange)")
+        knownDisplays = now
+        knownMonitors = monitors
+        if settings.restoreOnReconnect && !ownChange && pending == nil {
+            for d in displays where arrived.contains(d.id) { restoreMode(d) }
+        }
+        applyBuiltInRule()
+        applyColorAll()
+    }
+
+    var tabs: [DisplayTab] {
+        var list: [DisplayTab] = []
+        if isLaptop && BuiltInDisplay.canSwitch && (builtInOn || builtInID != nil) {
+            list.append(DisplayTab(id: DisplayTab.builtInID, label: builtInOn ? "Built-in" : "Built-in · Off"))
+        }
+        for d in displays where !d.isBuiltin { list.append(DisplayTab(id: d.uuid, label: d.name)) }
+        if list.isEmpty, let d = displays.first { list.append(DisplayTab(id: d.uuid, label: d.name)) }
+        return list
+    }
+
+    func display(for tab: String) -> Display? {
+        tab == DisplayTab.builtInID ? displays.first(where: \.isBuiltin) : displays.first { $0.uuid == tab }
+    }
+
+    var monitorNames: [String] { displays.filter { !$0.isBuiltin }.map(\.name) }
+
+    var summary: String {
+        let builtInOff = isLaptop && !builtInOn && builtInID != nil
+        let total = displays.count + (builtInOff ? 1 : 0)
+        return "\(total) display\(total == 1 ? "" : "s")" + (builtInOff ? " · built-in off" : "")
+    }
+
+    // MARK: Modes
+
+    private func tabID(_ d: Display) -> String { d.isBuiltin ? DisplayTab.builtInID : d.uuid }
+
+    /// Applies a mode. Resolution and refresh changes wait for Keep; size changes don't.
+    private func apply(_ mode: RawMode, to d: Display, confirm: Bool) {
+        guard let previous = d.current, previous != mode else { return }
+        log.notice("apply \(d.name, privacy: .public): \(previous.width)x\(previous.height)@\(previous.refresh) -> \(mode.width)x\(mode.height)\(mode.isHiDPI ? "@2x" : "")@\(mode.refresh) confirm=\(confirm)")
+        lastOwnChange = Date()
+        guard Displays.apply(mode, to: d.id) else { log.error("apply refused"); return }
+        if confirm {
+            let original = pending?.displayID == d.id ? pending!.previous : previous
+            pending = PendingChange(tab: tabID(d), displayID: d.id, previous: original, secondsLeft: Self.revertSeconds)
+            startCountdown()
+        } else {
+            remember(mode, for: d)
+        }
+        refresh()
+    }
+
+    func setStop(_ d: Display, _ stop: SizeStop) {
+        log.notice("setStop \(stop.key, privacy: .public)")
+        guard let pos = d.position else { return }
+        let hz = ModeModel.keepRate(d.model.rates(at: pos.output, stop: stop), preferring: pos.refresh)
+        if let mode = d.model.mode(output: pos.output, stop: stop, refresh: hz) { apply(mode, to: d, confirm: false) }
+    }
+
+    func setOutput(_ d: Display, _ output: PixelSize) {
+        log.notice("setOutput \(output.description, privacy: .public)")
+        guard let pos = d.position, output != pos.output,
+              let stop = d.model.closestStop(at: output, scale: ModeModel.scale(of: pos.stop, at: pos.output)) else { return }
+        let hz = ModeModel.keepRate(d.model.rates(at: output, stop: stop), preferring: pos.refresh)
+        if let mode = d.model.mode(output: output, stop: stop, refresh: hz) { apply(mode, to: d, confirm: true) }
+    }
+
+    func setRefresh(_ d: Display, _ hz: Double) {
+        log.notice("setRefresh \(hz)")
+        guard let pos = d.position, hz != pos.refresh,
+              let mode = d.model.mode(output: pos.output, stop: pos.stop, refresh: hz) else { return }
+        apply(mode, to: d, confirm: true)
+    }
+
+    func keep() {
+        timer?.invalidate()
+        if let p = pending, let d = displays.first(where: { $0.id == p.displayID }), let current = d.current { remember(current, for: d) }
+        pending = nil
+    }
+
+    func revert() {
+        timer?.invalidate()
+        guard let p = pending else { return }
+        pending = nil
+        log.notice("revert -> \(p.previous.width)x\(p.previous.height)@\(p.previous.refresh)")
+        lastOwnChange = Date()
+        Displays.apply(p.previous, to: p.displayID)
+        refresh()
+    }
+
+    private func startCountdown() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let model = AppModel.shared
+                guard var p = model.pending else { model.timer?.invalidate(); return }
+                p.secondsLeft -= 1
+                if p.secondsLeft <= 0 { model.revert() } else { model.pending = p }
+            }
+        }
+    }
+
+    private func remember(_ mode: RawMode, for d: Display) {
+        settings.displays[d.uuid, default: DisplayPrefs()].mode = d.model.saved(mode)
+    }
+
+    private func restoreMode(_ d: Display) {
+        guard let saved = settings.prefs(d.uuid).mode, let mode = d.model.mode(for: saved), mode != d.current else { return }
+        log.notice("restore \(d.name, privacy: .public) -> \(mode.width)x\(mode.height)@\(mode.refresh)")
+        lastOwnChange = Date()
+        Displays.apply(mode, to: d.id)
+    }
+
+    // MARK: Accurate Color
+
+    func accurate(_ d: Display) -> Bool { settings.prefs(d.uuid).accurateColor }
+
+    func setAccurate(_ d: Display, _ on: Bool) {
+        settings.displays[d.uuid, default: DisplayPrefs()].accurateColor = on
+        if on { ColorProfiles.pin(d.id) }
+        profiles[d.id] = ColorProfiles.info(d.id)
+    }
+
+    func applyColorAll() {
+        for d in displays where accurate(d) && comparing != d.id {
+            if profiles[d.id]?.isPinned != true { ColorProfiles.pin(d.id) }
+            profiles[d.id] = ColorProfiles.info(d.id)
+        }
+    }
+
+    func compare(_ d: Display, pressing: Bool) {
+        log.notice("compare pressing=\(pressing)")
+        if pressing, comparing == nil {
+            comparing = d.id
+            ColorProfiles.showUncorrected(d.id)
+        } else if !pressing, comparing == d.id {
+            endCompare(d.id)
+        }
+    }
+
+    private func endCompare(_ id: CGDirectDisplayID) {
+        comparing = nil
+        ColorProfiles.pin(id)
+        profiles[id] = ColorProfiles.info(id)
+    }
+
+    func profileName(_ d: Display) -> String {
+        ColorProfiles.name(profiles[d.id]?.factory) ?? d.name
+    }
+
+    // MARK: Built-in display
+
+    var hasMonitor: Bool { displays.contains { !$0.isBuiltin } }
+
+    func setBuiltIn(_ on: Bool) {
+        guard let id = builtInID, on != builtInOn else { return }
+        log.notice("built-in -> \(on ? "on" : "off", privacy: .public) by hand")
+        lastOwnChange = Date()
+        if on {
+            guard !lidClosed else { return }
+            if hasMonitor && settings.autoOffBuiltIn { overridden = true }
+            if BuiltInDisplay.setEnabled(id, true) { turnedOffByUs = false }
+        } else {
+            guard hasMonitor else { return }   // never switch off the only screen
+            if BuiltInDisplay.setEnabled(id, false) { turnedOffByUs = true }
+        }
+        refresh()
+    }
+
+    func setAutoOff(_ on: Bool) {
+        settings.autoOffBuiltIn = on
+        overridden = false
+        applyBuiltInRule()
+    }
+
+    private func applyBuiltInRule() {
+        guard isLaptop, let id = builtInID else { return }
+        switch builtInAction(autoOff: settings.autoOffBuiltIn, overridden: overridden, hasMonitor: hasMonitor,
+                             builtInOn: builtInOn, turnedOffByUs: turnedOffByUs, lidClosed: lidClosed) {
+        case .turnOff:
+            log.notice("built-in -> off (monitor connected)")
+            lastOwnChange = Date()
+            if BuiltInDisplay.setEnabled(id, false) { turnedOffByUs = true }
+        case .turnOn:
+            log.notice("built-in -> on (no monitor)")
+            lastOwnChange = Date()
+            if BuiltInDisplay.setEnabled(id, true) { turnedOffByUs = false }
+        case .none:
+            return
+        }
+        refresh()
+    }
+
+    // MARK: Settings
+
+    func setOpenAtLogin(_ on: Bool) {
+        try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+        openAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func openDisplaysSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") { NSWorkspace.shared.open(url) }
+    }
+}

@@ -1,0 +1,406 @@
+using Microsoft.UI.Dispatching;
+using Microsoft.Win32;
+using OpenDisplay.Core;
+using OpenDisplay.Native;
+
+namespace OpenDisplay;
+
+/// <summary>One display as the panel shows it.</summary>
+public sealed class DisplayState
+{
+    public required WinDisplay Info { get; init; }
+    public DisplayMode? Current { get; init; }
+    public required ModeModel Model { get; init; }
+    public (int Current, int Recommended, IReadOnlyList<int> Allowed)? Scale { get; init; }
+    public string TabId => Info.IsBuiltIn ? AppModel.BuiltInTab : Info.Id;
+}
+
+/// <summary>A resolution or refresh change waiting for Keep or Revert.</summary>
+public sealed record PendingChange(string Tab, string DisplayId, DisplayMode Previous, int SecondsLeft);
+
+public enum ColorKind
+{
+    /// <summary>The profile is the display's default and Windows converts every app's colors to it.</summary>
+    Applied,
+    /// <summary>The profile is the default, but only color-managed apps use it (older Windows or driver).</summary>
+    Partial,
+    Working,
+    /// <summary>The profile isn't installed yet. Installing can ask for permission, so it waits for a click.</summary>
+    NeedsSetup,
+    Failed,
+    /// <summary>The display doesn't report its colors, so there's nothing to build a profile from.</summary>
+    Unavailable,
+}
+
+/// <summary>Where Accurate color stands for one display, with a line the panel can show.</summary>
+public sealed record ColorState(ColorKind Kind, string Message = "");
+
+/// <summary>Everything the panel shows and does. The same behaviour as the macOS AppModel.</summary>
+public sealed class AppModel
+{
+    public const string BuiltInTab = "builtin";
+    public const int RevertSeconds = 15;
+
+    public static string SettingsPath { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Open Display", "settings.json");
+
+    public AppSettings Settings { get; } = AppSettings.Load(SettingsPath);
+    public List<DisplayState> Displays { get; private set; } = [];
+    public string SelectedTab { get; set; } = "";
+    public PendingChange? Pending { get; private set; }
+    public string? Comparing { get; private set; }
+    private readonly Dictionary<string, ColorState> _color = new();
+
+    /// <summary>Raised on the UI thread whenever something the panel shows changed.</summary>
+    public event Action? Changed;
+
+    private readonly DispatcherQueue _ui;
+    private DispatcherQueueTimer? _countdown;
+    private DispatcherQueueTimer? _settle;
+    private bool _turnedOffByUs;
+    private bool _overridden;
+    private HashSet<string> _knownMonitors = [];
+    private HashSet<string> _knownDisplays = [];
+    private DateTime _lastOwnChange = DateTime.MinValue;
+
+    public AppModel(DispatcherQueue ui)
+    {
+        _ui = ui;
+    }
+
+    public void Start()
+    {
+        Refresh();
+        _knownDisplays = Displays.Where(d => d.Info.IsActive).Select(d => d.Info.Id).ToHashSet();
+        _knownMonitors = Displays.Where(d => !d.Info.IsBuiltIn).Select(d => d.Info.Id).ToHashSet();
+        if (BuiltIn is { Info.IsActive: false } && HasMonitor && Settings.AutoOffBuiltIn) _turnedOffByUs = true;
+        ApplyBuiltInRule();
+        ApplyColorAll();
+        Changed?.Invoke();
+    }
+
+    public void Stop()
+    {
+        if (Comparing is { } id && Find(id) is { } d) DisplayConfig.SetAutoColor(d.Info, true);
+        // Never leave the laptop with a dark built-in screen after quitting.
+        if (_turnedOffByUs && BuiltIn is { Info.IsActive: false }) DisplayConfig.SetBuiltInEnabled(true);
+        Save();
+    }
+
+    public void Save()
+    {
+        try { Settings.Save(SettingsPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"save settings: {e.Message}"); }
+    }
+
+    // MARK: Displays
+
+    public void Refresh()
+    {
+        Displays = DisplayConfig.List().Select(info =>
+        {
+            var (current, all) = DisplayConfig.Modes(info);
+            var native = info.Edid is { NativeWidth: > 0 } e ? new Resolution(e.NativeWidth, e.NativeHeight) : (Resolution?)null;
+            return new DisplayState
+            {
+                Info = info,
+                Current = current,
+                Model = new ModeModel(all, native),
+                Scale = info.IsActive ? DisplayConfig.GetScaleInfo(info) : null,
+            };
+        }).OrderBy(d => d.Info.IsBuiltIn ? 0 : 1).ToList();
+        if (!Tabs.Any(t => t.Id == SelectedTab))
+            SelectedTab = Tabs.FirstOrDefault(t => t.Id != BuiltInTab).Id ?? Tabs.FirstOrDefault().Id ?? "";
+        Changed?.Invoke();
+    }
+
+    /// <summary>Windows changed the displays (the tray window hears it). Changes arrive in bursts; act once they settle.</summary>
+    public void OnDisplayChange()
+    {
+        _settle ??= _ui.CreateTimer();
+        _settle.Interval = TimeSpan.FromMilliseconds(600);
+        _settle.IsRepeating = false;
+        _settle.Tick -= OnSettled;
+        _settle.Tick += OnSettled;
+        _settle.Start();
+    }
+
+    private void OnSettled(DispatcherQueueTimer t, object o)
+    {
+        Refresh();
+        var now = Displays.Where(d => d.Info.IsActive).Select(d => d.Info.Id).ToHashSet();
+        var monitors = Displays.Where(d => !d.Info.IsBuiltIn).Select(d => d.Info.Id).ToHashSet();
+        if (!monitors.SetEquals(_knownMonitors)) _overridden = false;
+        var arrived = now.Except(_knownDisplays).ToList();
+        _knownDisplays = now;
+        _knownMonitors = monitors;
+        bool ownChange = (DateTime.UtcNow - _lastOwnChange).TotalSeconds < 4;
+        Log.Write($"displays changed: {now.Count} active, {arrived.Count} arrived, own change: {ownChange}");
+        if (Settings.RestoreOnReconnect && !ownChange && Pending is null)
+            foreach (var id in arrived) Restore(id);
+        ApplyBuiltInRule();
+        ApplyColorAll();
+        Changed?.Invoke();
+    }
+
+    public IReadOnlyList<(string Id, string Label)> Tabs
+    {
+        get
+        {
+            var tabs = new List<(string, string)>();
+            if (BuiltIn is { } b) tabs.Add((BuiltInTab, b.Info.IsActive ? "Built-in" : "Built-in · Off"));
+            tabs.AddRange(Displays.Where(d => !d.Info.IsBuiltIn).Select(d => (d.Info.Id, d.Info.Name)));
+            return tabs;
+        }
+    }
+
+    public DisplayState? BuiltIn => Displays.FirstOrDefault(d => d.Info.IsBuiltIn);
+    public bool HasMonitor => Displays.Any(d => !d.Info.IsBuiltIn && d.Info.IsActive);
+    public DisplayState? Find(string id) => Displays.FirstOrDefault(d => d.Info.Id == id);
+    public DisplayState? ForTab(string tab) => tab == BuiltInTab ? BuiltIn : Find(tab);
+    public IEnumerable<string> MonitorNames => Displays.Where(d => !d.Info.IsBuiltIn).Select(d => d.Info.Name);
+
+    public string Summary
+    {
+        get
+        {
+            int n = Displays.Count;
+            bool off = BuiltIn is { Info.IsActive: false };
+            return $"{n} display{(n == 1 ? "" : "s")}" + (off ? " · built-in off" : "");
+        }
+    }
+
+    // MARK: Resolution, size and refresh rate
+
+    private void Apply(DisplayState d, DisplayMode mode, bool confirm)
+    {
+        if (d.Current is not { } previous || previous == mode) return;
+        _lastOwnChange = DateTime.UtcNow;
+        Log.Write($"apply {d.Info.Name}: {previous.Width}x{previous.Height}@{previous.RefreshHz} -> {mode.Width}x{mode.Height}@{mode.RefreshHz} confirm={confirm}");
+        if (!DisplayConfig.SetMode(d.Info, mode)) { Log.Write("apply refused"); return; }
+        if (confirm)
+        {
+            var original = Pending?.DisplayId == d.Info.Id ? Pending.Previous : previous;
+            Pending = new PendingChange(d.TabId, d.Info.Id, original, RevertSeconds);
+            StartCountdown();
+        }
+        else Remember(d, mode);
+        Refresh();
+    }
+
+    public void SetResolution(DisplayState d, Resolution r)
+    {
+        if (d.Current is not { } cur || cur.Resolution == r) return;
+        int hz = ModeModel.KeepRate(d.Model.Rates(r), cur.RefreshHz);
+        Apply(d, new DisplayMode(r.Width, r.Height, hz), confirm: true);
+    }
+
+    public void SetRefresh(DisplayState d, int hz)
+    {
+        if (d.Current is not { } cur || cur.RefreshHz == hz) return;
+        Apply(d, cur with { RefreshHz = hz }, confirm: true);
+    }
+
+    public void SetScale(DisplayState d, int percent)
+    {
+        if (d.Scale is not { } s || s.Current == percent) return;
+        _lastOwnChange = DateTime.UtcNow;
+        if (DisplayConfig.SetScalePercent(d.Info, percent) && d.Current is { } cur)
+            Settings.Edit(d.Info.Id).Mode = new SavedMode(cur.Width, cur.Height, cur.RefreshHz, percent);
+        Save();
+        Refresh();
+    }
+
+    public void Keep()
+    {
+        _countdown?.Stop();
+        if (Pending is { } p && Find(p.DisplayId) is { Current: { } cur } d) Remember(d, cur);
+        Pending = null;
+        Changed?.Invoke();
+    }
+
+    public void Revert()
+    {
+        _countdown?.Stop();
+        if (Pending is not { } p) return;
+        Pending = null;
+        _lastOwnChange = DateTime.UtcNow;
+        if (Find(p.DisplayId) is { } d) DisplayConfig.SetMode(d.Info, p.Previous);
+        Refresh();
+    }
+
+    private void StartCountdown()
+    {
+        _countdown ??= _ui.CreateTimer();
+        _countdown.Interval = TimeSpan.FromSeconds(1);
+        _countdown.IsRepeating = true;
+        _countdown.Tick -= OnTick;
+        _countdown.Tick += OnTick;
+        _countdown.Start();
+    }
+
+    private void OnTick(DispatcherQueueTimer t, object o)
+    {
+        if (Pending is not { } p) { t.Stop(); return; }
+        if (p.SecondsLeft <= 1) Revert();
+        else { Pending = p with { SecondsLeft = p.SecondsLeft - 1 }; Changed?.Invoke(); }
+    }
+
+    private void Remember(DisplayState d, DisplayMode m)
+    {
+        Settings.Edit(d.Info.Id).Mode = new SavedMode(m.Width, m.Height, m.RefreshHz, d.Scale?.Current ?? 100);
+        Save();
+    }
+
+    private void Restore(string id)
+    {
+        if (Find(id) is not { } d || Settings.Prefs(id).Mode is not { } saved) return;
+        var mode = new DisplayMode(saved.Width, saved.Height, saved.RefreshHz);
+        _lastOwnChange = DateTime.UtcNow;
+        if (d.Current != mode && d.Model.Modes.Contains(mode)) DisplayConfig.SetMode(d.Info, mode);
+        if (d.Scale is { } s && s.Current != saved.ScalePercent && s.Allowed.Contains(saved.ScalePercent))
+            DisplayConfig.SetScalePercent(d.Info, saved.ScalePercent);
+    }
+
+    // MARK: Accurate color
+
+    public bool Accurate(DisplayState d) => Settings.Prefs(d.Info.Id).AccurateColor;
+
+    public ColorState ColorFor(DisplayState d) =>
+        _color.TryGetValue(d.Info.Id, out var c) ? c
+        : d.Info.Edid is null ? new ColorState(ColorKind.Unavailable, "This display doesn’t report its colors")
+        : ColorProfiles.IsInstalled(d.Info) ? new ColorState(ColorKind.Working, "Setting up…")
+        : new ColorState(ColorKind.NeedsSetup, "Needs a one-time setup");
+
+    /// <summary>
+    /// Turning it on (or Set up) installs and applies the display's profile. The first install
+    /// may show a Windows permission prompt, so it runs off the UI thread.
+    /// </summary>
+    public async void SetAccurate(DisplayState d, bool on)
+    {
+        var info = d.Info;
+        Settings.Edit(info.Id).AccurateColor = on;
+        Save();
+        if (!on)
+        {
+            try { await Task.Run(() => ColorProfiles.Remove(info)); }
+            catch (Exception e) when (e is DllNotFoundException or System.ComponentModel.Win32Exception) { Log.Write($"remove profile: {e.Message}"); }
+            _color.Remove(info.Id);
+            Changed?.Invoke();
+            return;
+        }
+        _color[info.Id] = new ColorState(ColorKind.Working, "Setting up…");
+        Changed?.Invoke();
+        ColorState state;
+        try
+        {
+            state = await Task.Run(() => ColorProfiles.Apply(info, allowInstall: true));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or System.ComponentModel.Win32Exception)
+        {
+            Log.Write($"accurate color {info.Name}: {e}");
+            state = new ColorState(ColorKind.Failed, "Couldn’t write the profile");
+        }
+        _color[info.Id] = state;
+        Log.Write($"accurate color {info.Name}: {state.Kind} {state.Message}");
+        Changed?.Invoke();
+    }
+
+    /// <summary>Puts each display's profile back after a change. Never installs (no prompts out of the blue).</summary>
+    private void ApplyColorAll()
+    {
+        foreach (var d in Displays.Where(d => d.Info.IsActive && Accurate(d) && Comparing != d.Info.Id))
+        {
+            if (_color.TryGetValue(d.Info.Id, out var c) && c.Kind == ColorKind.Working) continue;
+            _color[d.Info.Id] = ColorProfiles.Apply(d.Info, allowInstall: false);
+        }
+    }
+
+    /// <summary>Hold to compare: Windows stops converting colors for this display while it's held.</summary>
+    public void Compare(DisplayState d, bool pressing)
+    {
+        if (pressing && Comparing is null)
+        {
+            Comparing = d.Info.Id;
+            DisplayConfig.SetAutoColor(d.Info, false);
+        }
+        else if (!pressing && Comparing == d.Info.Id)
+        {
+            Comparing = null;
+            DisplayConfig.SetAutoColor(d.Info, true);
+        }
+        Changed?.Invoke();
+    }
+
+    // MARK: Built-in display
+
+    public void SetBuiltIn(bool on)
+    {
+        if (BuiltIn is not { } b || b.Info.IsActive == on) return;
+        _lastOwnChange = DateTime.UtcNow;
+        if (on)
+        {
+            if (HasMonitor && Settings.AutoOffBuiltIn) _overridden = true;
+            if (DisplayConfig.SetBuiltInEnabled(true)) _turnedOffByUs = false;
+        }
+        else
+        {
+            if (!HasMonitor) return;   // never switch off the only screen
+            if (DisplayConfig.SetBuiltInEnabled(false)) _turnedOffByUs = true;
+        }
+        Refresh();
+    }
+
+    public void SetRestore(bool on)
+    {
+        Settings.RestoreOnReconnect = on;
+        Save();
+    }
+
+    public void SetAutoOff(bool on)
+    {
+        Settings.AutoOffBuiltIn = on;
+        _overridden = false;
+        Save();
+        ApplyBuiltInRule();
+    }
+
+    private void ApplyBuiltInRule()
+    {
+        if (BuiltIn is not { } b) return;
+        switch (BuiltInRule.Decide(Settings.AutoOffBuiltIn, _overridden, HasMonitor, b.Info.IsActive, _turnedOffByUs, lidClosed: false))
+        {
+            case BuiltInAction.TurnOff:
+                _lastOwnChange = DateTime.UtcNow;
+                if (DisplayConfig.SetBuiltInEnabled(false)) _turnedOffByUs = true;
+                break;
+            case BuiltInAction.TurnOn:
+                _lastOwnChange = DateTime.UtcNow;
+                if (DisplayConfig.SetBuiltInEnabled(true)) _turnedOffByUs = false;
+                break;
+            default:
+                return;
+        }
+        Refresh();
+    }
+
+    // MARK: Settings
+
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    public static bool StartWithWindows
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue("Open Display") is string;
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (value) key.SetValue("Open Display", $"\"{Environment.ProcessPath}\" --tray");
+            else key.DeleteValue("Open Display", throwOnMissingValue: false);
+        }
+    }
+}
