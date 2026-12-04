@@ -101,4 +101,20 @@ final class DaylightTests: XCTestCase {
         XCTAssertEqual(period("17:00"), .evening)
         XCTAssertEqual(period("22:00"), .night)
     }
+
+    func testPeriodIDsNameEachPeriodOnce() {
+        let zone = "Asia/Jerusalem"
+        let cal = calendar(zone)
+        let sun = Daylight.sunTimes(on: date("2026-12-01 12:00", zone), at: Coordinates(latitude: 31.78, longitude: 35.22), calendar: cal)
+        func id(_ when: String) -> String {
+            let d = date(when, zone)
+            let nextSun = Daylight.sunTimes(on: d, at: Coordinates(latitude: 31.78, longitude: 35.22), calendar: cal)
+            return BrightnessSuggestion.at(d, sun: nextSun ?? sun, calendar: cal).periodID(at: d, calendar: cal)
+        }
+        XCTAssertEqual(id("2026-12-01 09:00"), "2026-12-01 day")
+        XCTAssertEqual(id("2026-12-01 18:00"), "2026-12-01 evening")
+        XCTAssertEqual(id("2026-12-01 23:00"), "2026-12-01 night")
+        XCTAssertEqual(id("2026-12-02 03:00"), "2026-12-01 night", "a night keeps the date it began past midnight")
+        XCTAssertEqual(id("2026-12-02 09:00"), "2026-12-02 day")
+    }
 }

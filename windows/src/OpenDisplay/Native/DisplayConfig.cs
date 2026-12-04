@@ -16,6 +16,9 @@ public sealed record WinDisplay(
     string DevicePath,         // \\?\DISPLAY#... used by colour management
     Edid? Edid);
 
+/// <summary>Windows 11's Dynamic refresh rate for a display that can use it: whether it's on, and the rate it goes up to.</summary>
+public readonly record struct DynamicRefresh(bool On, int UpToHz);
+
 [StructLayout(LayoutKind.Sequential)]
 public struct Luid
 {
@@ -47,8 +50,15 @@ public static class DisplayConfig
     [StructLayout(LayoutKind.Sequential)]
     private struct PathInfo { public PathSourceInfo sourceInfo; public PathTargetInfo targetInfo; public uint flags; }
 
-    [StructLayout(LayoutKind.Sequential, Size = 64)]
-    private struct ModeInfo { public uint infoType; public uint id; public Luid adapterId; }
+    /// <summary>DISPLAYCONFIG_MODE_INFO. For a target mode, the video signal starts at byte 16; its vSyncFreq is the rate the display is driven at.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    private struct ModeInfo
+    {
+        [FieldOffset(0)] public uint infoType;
+        [FieldOffset(4)] public uint id;
+        [FieldOffset(8)] public Luid adapterId;
+        [FieldOffset(32)] public Rational vSyncFreq;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Header { public int type; public uint size; public Luid adapterId; public uint id; }
@@ -94,6 +104,7 @@ public static class DisplayConfig
     [DllImport("user32.dll")] private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
     [DllImport("user32.dll")] private static extern int QueryDisplayConfig(uint flags, ref uint numPaths, [Out] PathInfo[] paths, ref uint numModes, [Out] ModeInfo[] modes, IntPtr topology);
     [DllImport("user32.dll")] private static extern int SetDisplayConfig(uint numPaths, IntPtr paths, uint numModes, IntPtr modes, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SetDisplayConfig")] private static extern int SetDisplayConfig(uint numPaths, [In] PathInfo[] paths, uint numModes, [In] ModeInfo[] modes, uint flags);
     [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] private static extern int Get(ref SourceName r);
     [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] private static extern int Get(ref TargetName r);
     [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] private static extern int Get(ref GetScale r);
@@ -104,12 +115,15 @@ public static class DisplayConfig
     private static Header H<T>(int type, Luid adapter, uint id) where T : struct =>
         new() { type = type, size = (uint)Marshal.SizeOf<T>(), adapterId = adapter, id = id };
 
-    private static PathInfo[] Paths(uint flags)
+    private static PathInfo[] Paths(uint flags) => Query(flags)?.Paths ?? [];
+
+    private static (PathInfo[] Paths, ModeInfo[] Modes)? Query(uint flags)
     {
-        if (GetDisplayConfigBufferSizes(flags, out var n, out var m) != 0) return [];
+        if (GetDisplayConfigBufferSizes(flags, out var n, out var m) != 0) return null;
         var paths = new PathInfo[n];
         var modes = new ModeInfo[m];
-        return QueryDisplayConfig(flags, ref n, paths, ref m, modes, IntPtr.Zero) == 0 ? paths[..(int)n] : [];
+        if (QueryDisplayConfig(flags, ref n, paths, ref m, modes, IntPtr.Zero) != 0) return null;
+        return (paths[..(int)n], modes[..(int)m]);
     }
 
     /// <summary>Laptop panels connect over eDP, LVDS or (rarely) UDI, or the driver just says "internal".</summary>
@@ -219,9 +233,77 @@ public static class DisplayConfig
 
     /// <summary>Advanced-colour calls take the target id, which the active path pairs with the source.</summary>
     private static uint TargetId(WinDisplay d) =>
-        Paths(QdcOnlyActive).Where(p => p.sourceInfo.id == d.SourceId && p.sourceInfo.adapterId.LowPart == d.AdapterId.LowPart
-                                         && p.sourceInfo.adapterId.HighPart == d.AdapterId.HighPart)
-                            .Select(p => p.targetInfo.id).FirstOrDefault();
+        Paths(QdcOnlyActive).Where(p => SamePath(p, d)).Select(p => p.targetInfo.id).FirstOrDefault();
+
+    // MARK: Dynamic refresh rate (Windows 11)
+
+    // Documented in wingdi.h and winuser.h; older SDKs don't have them.
+    private const uint QdcVirtualModeAware = 0x10, QdcVirtualRefreshRateAware = 0x40;
+    private const uint SdcUseSuppliedDisplayConfig = 0x20, SdcValidate = 0x40, SdcSaveToDatabase = 0x200,
+                       SdcVirtualModeAware = 0x8000, SdcVirtualRefreshRateAware = 0x20000;
+    private const uint PathSupportVirtualMode = 0x8, PathBoostRefreshRate = 0x10;
+    private const uint ModeTarget = 2;
+    /// <summary>Windows offers Dynamic refresh rate from 120 Hz, and goes down to 60 Hz.</summary>
+    private const int DynamicFromHz = 120, DynamicLowHz = 60;
+
+    private static bool SamePath(PathInfo p, WinDisplay d) =>
+        p.sourceInfo.id == d.SourceId && p.sourceInfo.adapterId.LowPart == d.AdapterId.LowPart
+        && p.sourceInfo.adapterId.HighPart == d.AdapterId.HighPart;
+
+    /// <summary>
+    /// Dynamic refresh rate for a display, or null when it can't use it: Windows 10, a rate under
+    /// 120 Hz, or a display or driver that turns it down. Asks Windows to check the change
+    /// (SDC_VALIDATE) without making it.
+    /// </summary>
+    public static DynamicRefresh? GetDynamicRefresh(WinDisplay d)
+    {
+        if (!d.IsActive || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return null;
+        if (Query(QdcOnlyActive | QdcVirtualModeAware | QdcVirtualRefreshRateAware) is not { } config) return null;
+        int i = Array.FindIndex(config.Paths, p => SamePath(p, d));
+        if (i < 0 || DrivenAt(config, i) is not { } driven) return null;
+        int hz = Hz(driven);
+        if (hz < DynamicFromHz) return null;
+        bool on = (config.Paths[i].flags & PathBoostRefreshRate) != 0;
+        if (!on && SetBoost(config, i, true, driven, SdcValidate) != 0) return null;
+        return new DynamicRefresh(on, hz);
+    }
+
+    /// <summary>Turns Dynamic refresh rate on or off, as Windows Settings' switch does. The display keeps its mode.</summary>
+    public static bool SetDynamicRefresh(WinDisplay d, bool on)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return false;
+        if (Query(QdcOnlyActive | QdcVirtualModeAware | QdcVirtualRefreshRateAware) is not { } config) return false;
+        int i = Array.FindIndex(config.Paths, p => SamePath(p, d));
+        if (i < 0 || DrivenAt(config, i) is not { } driven) return false;
+        if (SetBoost(config, i, on, driven, SdcValidate) != 0) return false;
+        return SetBoost(config, i, on, driven, SdcApply | SdcSaveToDatabase) == 0;
+    }
+
+    /// <summary>The rate the display is driven at: its target mode's vSyncFreq.</summary>
+    private static Rational? DrivenAt((PathInfo[] Paths, ModeInfo[] Modes) config, int i)
+    {
+        var p = config.Paths[i];
+        // With virtual modes the index holds two: the desktop image's (low 16 bits) and the target mode's (high 16 bits).
+        uint index = (p.flags & PathSupportVirtualMode) != 0 ? p.targetInfo.modeInfoIdx >> 16 : p.targetInfo.modeInfoIdx;
+        if (index >= config.Modes.Length || config.Modes[index].infoType != ModeTarget) return null;
+        var rate = config.Modes[index].vSyncFreq;
+        return rate.Denominator == 0 ? null : rate;
+    }
+
+    private static int Hz(Rational r) => (int)Math.Round((double)r.Numerator / r.Denominator);
+
+    /// <summary>
+    /// SetDisplayConfig with the path's boost flag set or cleared. While boosting, the path's
+    /// refresh rate is the low rate and the target mode keeps the high one.
+    /// </summary>
+    private static int SetBoost((PathInfo[] Paths, ModeInfo[] Modes) config, int i, bool on, Rational driven, uint how)
+    {
+        var paths = (PathInfo[])config.Paths.Clone();
+        paths[i].flags = on ? paths[i].flags | PathBoostRefreshRate : paths[i].flags & ~PathBoostRefreshRate;
+        paths[i].targetInfo.refreshRate = on ? new Rational { Numerator = DynamicLowHz, Denominator = 1 } : driven;
+        return SetDisplayConfig((uint)paths.Length, paths, (uint)config.Modes.Length, config.Modes,
+                                how | SdcUseSuppliedDisplayConfig | SdcVirtualModeAware | SdcVirtualRefreshRateAware);
+    }
 
     // MARK: Modes
 

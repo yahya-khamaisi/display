@@ -12,6 +12,8 @@ public sealed class DisplayState
     public DisplayMode? Current { get; init; }
     public required ModeModel Model { get; init; }
     public (int Current, int Recommended, IReadOnlyList<int> Allowed)? Scale { get; init; }
+    /// <summary>Windows 11's Dynamic refresh rate, when the display can use it.</summary>
+    public DynamicRefresh? Dynamic { get; init; }
     public string TabId => Info.IsBuiltIn ? AppModel.BuiltInTab : Info.Id;
 }
 
@@ -61,9 +63,8 @@ public sealed class AppModel
     private readonly DispatcherQueue _ui;
     private DispatcherQueueTimer? _countdown;
     private DispatcherQueueTimer? _settle;
+    private DispatcherQueueTimer? _suggestionTimer;
     private bool _turnedOffByUs;
-    private bool _overridden;
-    private HashSet<string> _knownMonitors = [];
     private HashSet<string> _knownDisplays = [];
     private DateTime _lastOwnChange = DateTime.MinValue;
 
@@ -76,11 +77,16 @@ public sealed class AppModel
     {
         Refresh();
         _knownDisplays = Displays.Where(d => d.Info.IsActive).Select(d => d.Info.Id).ToHashSet();
-        _knownMonitors = Displays.Where(d => !d.Info.IsBuiltIn).Select(d => d.Info.Id).ToHashSet();
         if (BuiltIn is { Info.IsActive: false } && HasMonitor && Settings.AutoOffBuiltIn) _turnedOffByUs = true;
         ApplyBuiltInRule();
         ApplyColorAll();
         RefreshBrightness();
+        // A new period (sunrise, sunset, night) is noticed within a minute.
+        _suggestionTimer = _ui.CreateTimer();
+        _suggestionTimer.Interval = TimeSpan.FromMinutes(1);
+        _suggestionTimer.IsRepeating = true;
+        _suggestionTimer.Tick += (_, _) => ApplySuggestion();
+        _suggestionTimer.Start();
         Changed?.Invoke();
     }
 
@@ -106,12 +112,16 @@ public sealed class AppModel
         {
             var (current, all) = DisplayConfig.Modes(info);
             var native = info.Edid is { NativeWidth: > 0 } e ? new Resolution(e.NativeWidth, e.NativeHeight) : (Resolution?)null;
+            var dynamic = DisplayConfig.GetDynamicRefresh(info);
+            // Under Dynamic refresh rate Windows may report the rate it has dropped to; the mode is the one it goes up to.
+            if (dynamic is { On: true } dy && current is { } c) current = c with { RefreshHz = dy.UpToHz };
             return new DisplayState
             {
                 Info = info,
                 Current = current,
                 Model = new ModeModel(all, native),
                 Scale = info.IsActive ? DisplayConfig.GetScaleInfo(info) : null,
+                Dynamic = dynamic,
             };
         }).OrderBy(d => d.Info.IsBuiltIn ? 0 : 1).ToList();
         if (!Tabs.Any(t => t.Id == SelectedTab))
@@ -134,11 +144,8 @@ public sealed class AppModel
     {
         Refresh();
         var now = Displays.Where(d => d.Info.IsActive).Select(d => d.Info.Id).ToHashSet();
-        var monitors = Displays.Where(d => !d.Info.IsBuiltIn).Select(d => d.Info.Id).ToHashSet();
-        if (!monitors.SetEquals(_knownMonitors)) _overridden = false;
         var arrived = now.Except(_knownDisplays).ToList();
         _knownDisplays = now;
-        _knownMonitors = monitors;
         bool ownChange = (DateTime.UtcNow - _lastOwnChange).TotalSeconds < 4;
         Log.Write($"displays changed: {now.Count} active, {arrived.Count} arrived, own change: {ownChange}");
         if (Settings.RestoreOnReconnect && !ownChange && Pending is null)
@@ -200,10 +207,28 @@ public sealed class AppModel
         Apply(d, new DisplayMode(r.Width, r.Height, hz), confirm: true);
     }
 
-    public void SetRefresh(DisplayState d, int hz)
+    /// <summary>The Refresh rate list for a display: Dynamic first when it can use it, then fixed rates, highest first.</summary>
+    public static IReadOnlyList<RefreshChoice> RefreshChoices(DisplayState d) =>
+        d.Current is { } cur ? ModeModel.RefreshChoices(d.Model.Rates(cur.Resolution), d.Dynamic?.UpToHz) : Array.Empty<RefreshChoice>();
+
+    public static RefreshChoice? CurrentRefresh(DisplayState d) =>
+        d.Current is not { } cur ? null : new RefreshChoice(cur.RefreshHz, Dynamic: d.Dynamic is { On: true });
+
+    public void SetRefresh(DisplayState d, RefreshChoice choice)
     {
-        if (d.Current is not { } cur || cur.RefreshHz == hz) return;
-        Apply(d, cur with { RefreshHz = hz }, confirm: true);
+        if (d.Current is not { } cur || CurrentRefresh(d) == choice) return;
+        if (choice.Dynamic != (d.Dynamic is { On: true }))
+        {
+            // The same signal at the same mode, so no Keep or Revert, as in Windows Settings.
+            _lastOwnChange = DateTime.UtcNow;
+            Log.Write($"{d.Info.Name}: dynamic refresh rate -> {choice.Dynamic}");
+            if (!DisplayConfig.SetDynamicRefresh(d.Info, choice.Dynamic)) Log.Write("dynamic refresh rate refused");
+            Refresh();
+            if (choice.Dynamic || Find(d.Info.Id) is not { Current: { } now } fresh) return;
+            d = fresh;
+            cur = now;
+        }
+        if (cur.RefreshHz != choice.Hz) Apply(d, cur with { RefreshHz = choice.Hz }, confirm: true);
     }
 
     public void SetScale(DisplayState d, int percent)
@@ -277,7 +302,7 @@ public sealed class AppModel
     public double? BrightnessFor(DisplayState d) =>
         d.Info.IsActive && _brightness.TryGetValue(d.Info.Id, out var level) ? level : null;
 
-    /// <summary>Only the person changes brightness. Sent in the background; while a slider drags, only the newest value goes out.</summary>
+    /// <summary>Sent in the background; while a slider drags, only the newest value goes out.</summary>
     public void SetBrightness(DisplayState d, double level)
     {
         level = Math.Clamp(level, 0, 1);
@@ -316,6 +341,7 @@ public sealed class AppModel
                 }
                 if (changed) Changed?.Invoke();
             } while (_readBrightnessAgain);
+            ApplySuggestion();
         }
         catch (Exception e)
         {
@@ -325,6 +351,29 @@ public sealed class AppModel
         {
             _readingBrightness = false;
         }
+    }
+
+    /// <summary>
+    /// Moves each display to the suggested brightness once per period (from sunrise, from
+    /// sunset, and at night): the first time Open Display sees the display in that period. A
+    /// slider moved after that keeps its level until the next period starts. The same as on macOS.
+    /// </summary>
+    public void ApplySuggestion()
+    {
+        var now = DateTimeOffset.Now;
+        var suggestion = Daylight.Suggestion(now, TimeZoneInfo.Local);
+        string period = suggestion.PeriodId(now, TimeZoneInfo.Local);
+        bool changed = false;
+        foreach (var d in Displays.Where(d => d.Info.IsActive && _brightness.ContainsKey(d.Info.Id)))
+        {
+            if (!Settings.TakeSuggestion(period, d.Info.Id)) continue;
+            Log.Write($"{d.Info.Name}: suggested brightness {suggestion.Level:0.##} for {period}");
+            SetBrightness(d, suggestion.Level);
+            changed = true;
+        }
+        if (!changed) return;
+        Save();
+        Changed?.Invoke();
     }
 
     // MARK: Accurate color
@@ -400,33 +449,20 @@ public sealed class AppModel
 
     // MARK: Built-in display
 
-    public void SetBuiltIn(bool on)
-    {
-        if (BuiltIn is not { } b || b.Info.IsActive == on) return;
-        _lastOwnChange = DateTime.UtcNow;
-        if (on)
-        {
-            if (HasMonitor && Settings.AutoOffBuiltIn) _overridden = true;
-            if (DisplayConfig.SetBuiltInEnabled(true)) _turnedOffByUs = false;
-        }
-        else
-        {
-            if (!HasMonitor) return;   // never switch off the only screen
-            if (DisplayConfig.SetBuiltInEnabled(false)) _turnedOffByUs = true;
-        }
-        Refresh();
-    }
-
     public void SetRestore(bool on)
     {
         Settings.RestoreOnReconnect = on;
         Save();
     }
 
+    /// <summary>
+    /// The one built-in switch. Off brings the built-in back on, whoever turned it off:
+    /// there's no other switch for it in the panel.
+    /// </summary>
     public void SetAutoOff(bool on)
     {
         Settings.AutoOffBuiltIn = on;
-        _overridden = false;
+        if (!on && BuiltIn is { Info.IsActive: false }) _turnedOffByUs = true;
         Save();
         ApplyBuiltInRule();
     }
@@ -434,7 +470,7 @@ public sealed class AppModel
     private void ApplyBuiltInRule()
     {
         if (BuiltIn is not { } b) return;
-        switch (BuiltInRule.Decide(Settings.AutoOffBuiltIn, _overridden, HasMonitor, b.Info.IsActive, _turnedOffByUs, lidClosed: false))
+        switch (BuiltInRule.Decide(Settings.AutoOffBuiltIn, HasMonitor, b.Info.IsActive, _turnedOffByUs, lidClosed: false))
         {
             case BuiltInAction.TurnOff:
                 _lastOwnChange = DateTime.UtcNow;

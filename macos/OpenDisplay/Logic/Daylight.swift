@@ -7,7 +7,8 @@ struct Coordinates: Equatable {
 }
 
 /// The brightness that suits the time of day, shown as a mark on the Brightness slider.
-/// It's only ever shown: Open Display never moves the slider by itself.
+/// Open Display moves each display to it once when a period starts; after that the slider
+/// is the person's until the next period.
 struct BrightnessSuggestion: Equatable {
     enum Period: String { case day, evening, night }
 
@@ -33,6 +34,17 @@ struct BrightnessSuggestion: Equatable {
         let eveningEnd = max(night, sun.sunset.addingTimeInterval(3600))
         if date >= sun.sunset && date < eveningEnd { return BrightnessSuggestion(period: .evening) }
         return BrightnessSuggestion(period: .night)
+    }
+
+    /// Names the period this suggestion covers, such as "2026-12-04 evening". Night runs past
+    /// midnight, so its early hours carry the date the night began.
+    func periodID(at date: Date, calendar: Calendar) -> String {
+        var day = date
+        if period == .night, calendar.component(.hour, from: date) < 12 {
+            day = calendar.date(byAdding: .day, value: -1, to: date)!
+        }
+        let c = calendar.dateComponents([.year, .month, .day], from: day)
+        return String(format: "%04d-%02d-%02d %@", c.year!, c.month!, c.day!, period.rawValue)
     }
 }
 

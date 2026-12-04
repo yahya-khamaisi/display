@@ -4,15 +4,15 @@ Brightness, resolution, size, refresh rate and accurate colour for every display
 
 ## What it does
 
-- **Brightness:** a slider for each display. A small mark under it shows the level that suits the time of day: 80% by day, 50% in the evening, 30% at night, following sunrise and sunset where your time zone is. It's only a mark: Open Display never changes brightness by itself.
+- **Brightness:** a slider for each display. A small mark under it shows the level that suits the time of day: 80% by day, 50% in the evening, 30% at night, following sunrise and sunset where your time zone is. When each of those starts, Open Display moves every display to that level once. If you move the slider after that, your level stays until the next one starts.
   - Monitors use their own backlight setting over DDC/CI.
   - On a Mac, a monitor that doesn't answer DDC (common over HDMI) is dimmed in software instead. That can only make the picture darker, and it's undone when Open Display quits.
 - **Size:** how big everything looks, on a slider from larger text to more space.
   - On a Mac these are the HiDPI sizes: 2048 × 1152 HiDPI on a 1440p monitor, drawn at 4096 × 2304 for sharp text.
   - On Windows this is the display scale: 2560 × 1440 at 125% looks like 2048 × 1152.
-- **Resolution and refresh rate:** what the display is sent. Each change waits 15 seconds for **Keep**, then goes back by itself, so a mode the display can't show fixes itself.
+- **Resolution and refresh rate:** what the display is sent. Both are lists. A variable rate comes first when the display has one: **ProMotion** on a MacBook Pro, **Variable** (Adaptive-Sync) on a Mac monitor, **Dynamic** on Windows 11. Each change waits 15 seconds for **Keep**, then goes back by itself, so a mode the display can't show fixes itself.
 - **Accurate colour:** every display reports its real red, green, blue and white in its EDID. Open Display sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it. Hold **Compare** to see the colours without correction.
-- **Built-in display:** switch a laptop's own screen off and on, or have it turn off while a monitor is connected. It always comes back on when the monitor is unplugged or Open Display quits.
+- **Built-in display:** one switch turns a laptop's own screen off while a monitor is connected. It comes back on when the monitor is unplugged, when you switch it off, and when Open Display quits.
 - **Restore after reconnect:** puts back size, resolution, refresh rate and colour when a display reconnects.
 - **Start at login:** Open at Login on macOS, Start with Windows on Windows.
 
@@ -25,7 +25,7 @@ Both versions have the same panel: a tab per display, then Brightness, Size, Res
 | Panel | Menu bar extra (SwiftUI) | Notification-area flyout (WinUI 3) |
 | Brightness | Built-in: DisplayServices. Monitors: DDC/CI over IOAVService, or software dimming (gamma) when the monitor doesn't answer | Built-in: WMI (`WmiMonitorBrightnessMethods`). Monitors: DDC/CI (`SetMonitorBrightness`) |
 | Size | HiDPI modes, from the list System Settings uses (MonitorPanel) | Display scale (`DisplayConfigSetDeviceInfo`) |
-| Resolution and refresh rate | MonitorPanel, with CoreGraphics as a fallback | `ChangeDisplaySettingsEx` |
+| Resolution and refresh rate | MonitorPanel, with CoreGraphics as a fallback | `ChangeDisplaySettingsEx`; Dynamic refresh rate through `SetDisplayConfig` |
 | Accurate colour | macOS's own EDID profile, kept assigned through ColorSync | The same profile built by Open Display, installed and made the default; automatic colour management converts every app |
 | Built-in display | `CGSConfigureDisplayEnabled` | `SetDisplayConfig`, the same switch as Win+P |
 | Settings file | `~/Library/Application Support/Open Display/config.json` | `%APPDATA%\Open Display\settings.json` |

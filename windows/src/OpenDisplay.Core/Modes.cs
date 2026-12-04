@@ -16,6 +16,16 @@ public readonly record struct DisplayMode(int Width, int Height, int RefreshHz)
 }
 
 /// <summary>
+/// One entry in the Refresh rate list: a fixed rate, or Windows 11's Dynamic refresh rate, which
+/// lets Windows drop to a lower rate when little moves and go up to <see cref="Hz"/> when it does.
+/// The same list as on a Mac, where the variable entry is ProMotion or Variable.
+/// </summary>
+public readonly record struct RefreshChoice(int Hz, bool Dynamic = false)
+{
+    public override string ToString() => Dynamic ? $"Dynamic (up to {Hz} Hz)" : $"{Hz} Hz";
+}
+
+/// <summary>
 /// Groups a display's modes the way Open Display shows them on both platforms:
 /// Resolution (what the screen is sent), Size (how big things look) and Refresh rate.
 /// On Windows, Size is the display scale: 2560 × 1440 at 125% looks like 2048 × 1152,
@@ -46,9 +56,21 @@ public sealed class ModeModel
         return set.OrderByDescending(r => r == Native).ThenByDescending(r => r).ToList();
     }
 
-    /// <summary>Refresh rates at a resolution, lowest first.</summary>
+    /// <summary>Refresh rates at a resolution, highest first.</summary>
     public IReadOnlyList<int> Rates(Resolution r) =>
-        Modes.Where(m => m.Resolution == r).Select(m => m.RefreshHz).Distinct().Order().ToList();
+        Modes.Where(m => m.Resolution == r).Select(m => m.RefreshHz).Distinct().OrderDescending().ToList();
+
+    /// <summary>
+    /// The Refresh rate list, as on a Mac: Dynamic first when the display can use it
+    /// (<paramref name="dynamicUpTo"/> is the rate it goes up to), then fixed rates, highest first.
+    /// </summary>
+    public static IReadOnlyList<RefreshChoice> RefreshChoices(IReadOnlyList<int> rates, int? dynamicUpTo)
+    {
+        var list = new List<RefreshChoice>();
+        if (dynamicUpTo is { } top) list.Add(new RefreshChoice(top, Dynamic: true));
+        list.AddRange(rates.OrderDescending().Select(hz => new RefreshChoice(hz)));
+        return list;
+    }
 
     /// <summary>The same rate if it's still offered, otherwise the highest.</summary>
     public static int KeepRate(IReadOnlyList<int> rates, int preferred) =>

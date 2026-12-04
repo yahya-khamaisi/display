@@ -9,6 +9,9 @@ struct SavedMode: Codable, Equatable {
     var refresh: Double
     var outputWidth: Int
     var outputHeight: Int
+    /// True for a variable rate (ProMotion, Adaptive-Sync, Dynamic): `refresh` is its top.
+    /// Missing in choices saved by earlier versions, which matched either kind.
+    var variable: Bool? = nil
 }
 
 /// What Open Display remembers for one display, keyed by the display's stable id.
@@ -41,6 +44,10 @@ struct AppSettings: Codable, Equatable {
     var restoreOnReconnect = true
     /// The built-in display's id, so it can be turned back on while it's off and unlisted.
     var builtInID: UInt32?
+    /// The period whose suggested brightness was last applied ("2026-12-04 evening") and the
+    /// displays that got it, so each display gets it once per period, across restarts too.
+    var suggestedPeriod: String?
+    var suggestedDisplays: [String] = []
 
     init() {}
 
@@ -50,6 +57,20 @@ struct AppSettings: Codable, Equatable {
         autoOffBuiltIn = try c.decodeIfPresent(Bool.self, forKey: .autoOffBuiltIn) ?? true
         restoreOnReconnect = try c.decodeIfPresent(Bool.self, forKey: .restoreOnReconnect) ?? true
         builtInID = try c.decodeIfPresent(UInt32.self, forKey: .builtInID)
+        suggestedPeriod = try c.decodeIfPresent(String.self, forKey: .suggestedPeriod)
+        suggestedDisplays = try c.decodeIfPresent([String].self, forKey: .suggestedDisplays) ?? []
+    }
+
+    /// Records that `display` gets the suggested brightness for `period`. False when it already
+    /// had it: then the person's own level stands until the next period.
+    mutating func takeSuggestion(_ period: String, for display: String) -> Bool {
+        if suggestedPeriod != period {
+            suggestedPeriod = period
+            suggestedDisplays = []
+        }
+        guard !suggestedDisplays.contains(display) else { return false }
+        suggestedDisplays.append(display)
+        return true
     }
 
     func prefs(_ id: String) -> DisplayPrefs { displays[id] ?? DisplayPrefs() }
@@ -71,15 +92,12 @@ struct AppSettings: Codable, Equatable {
 /// What the built-in display should do after displays change.
 enum BuiltInAction: Equatable { case none, turnOff, turnOn }
 
-/// The rule behind "Turn Off When a Monitor Connects". `overridden` is true when the
-/// person switched the built-in back on by hand while a monitor was connected; that
-/// holds until the set of monitors changes.
-func builtInAction(autoOff: Bool, overridden: Bool, hasMonitor: Bool, builtInOn: Bool,
+/// The rule behind the one built-in switch, "Turn Off With a Monitor": with it on, the
+/// built-in is off while a monitor is connected. Once the last monitor is unplugged, or
+/// the switch goes off, the built-in comes back on (only if Open Display turned it off,
+/// and never into a closed lid).
+func builtInAction(autoOff: Bool, hasMonitor: Bool, builtInOn: Bool,
                    turnedOffByUs: Bool, lidClosed: Bool) -> BuiltInAction {
-    if !hasMonitor {
-        // Never leave the Mac without a screen: bring back what we switched off.
-        return !builtInOn && turnedOffByUs && !lidClosed ? .turnOn : .none
-    }
-    guard autoOff, !overridden else { return .none }
-    return builtInOn ? .turnOff : .none
+    if autoOff && hasMonitor { return builtInOn ? .turnOff : .none }
+    return !builtInOn && turnedOffByUs && !lidClosed ? .turnOn : .none
 }

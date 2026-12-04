@@ -47,9 +47,6 @@ final class AppModel: ObservableObject {
     private(set) var builtInID: CGDirectDisplayID?
     /// True when Open Display switched the built-in off, so it can switch it back on.
     private(set) var turnedOffByUs = false
-    /// The person turned the built-in back on by hand while a monitor was connected.
-    private var overridden = false
-    private var knownMonitors = Set<String>()
     private var knownDisplays = Set<CGDirectDisplayID>()
     /// When Open Display last changed a display itself, so its own changes aren't taken for reconnects.
     private var lastOwnChange = Date.distantPast
@@ -58,6 +55,7 @@ final class AppModel: ObservableObject {
     private var saveWork: DispatchWorkItem?
     private var changeWork: DispatchWorkItem?
     private var timer: Timer?
+    private var suggestionTimer: Timer?
     private var ddc: [CGDirectDisplayID: DDCChannel] = [:]
     /// Monitors that don't take brightness over DDC, so Open Display dims them in software.
     private var softwareDimmed = Set<CGDirectDisplayID>()
@@ -84,15 +82,22 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppModel.shared.displaysChanged() }
         }
+        // Posted once macOS has applied a profile change (Compare, Accurate Color).
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppModel.shared.reapplySoftwareBrightness() }
+        }
         refresh()
         knownDisplays = Set(displays.map(\.id))
-        knownMonitors = Set(displays.filter { !$0.isBuiltin }.map(\.uuid))
         // Off at launch with a monitor connected and the rule on: the rule is why, so it
         // also brings the built-in back when the monitor goes.
         if isLaptop, builtInID != nil, !builtInOn, hasMonitor, settings.autoOffBuiltIn { turnedOffByUs = true }
         applyBuiltInRule()
         applyColorAll()
         readBrightness(rescan: true)
+        // A new period (sunrise, sunset, night) is noticed within a minute.
+        suggestionTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            MainActor.assumeIsolated { AppModel.shared.applySuggestion() }
+        }
     }
 
     func stop() {
@@ -154,13 +159,10 @@ final class AppModel: ObservableObject {
         // Displays are tracked by their system number, which a mode change doesn't touch;
         // one that went away and came back is a reconnect.
         let now = Set(displays.map(\.id))
-        let monitors = Set(displays.filter { !$0.isBuiltin }.map(\.uuid))
-        if monitors != knownMonitors { overridden = false }
         let arrived = now.subtracting(knownDisplays)
         let ownChange = Date().timeIntervalSince(lastOwnChange) < 4
         log.notice("displays changed: \(now.count) now, \(arrived.count) arrived, own change: \(ownChange)")
         knownDisplays = now
-        knownMonitors = monitors
         if settings.restoreOnReconnect && !ownChange && pending == nil {
             for d in displays where arrived.contains(d.id) { restoreMode(d) }
         }
@@ -181,14 +183,6 @@ final class AppModel: ObservableObject {
 
     func display(for tab: String) -> Display? {
         tab == DisplayTab.builtInID ? displays.first(where: \.isBuiltin) : displays.first { $0.uuid == tab }
-    }
-
-    var monitorNames: [String] { displays.filter { !$0.isBuiltin }.map(\.name) }
-
-    var summary: String {
-        let builtInOff = isLaptop && !builtInOn && builtInID != nil
-        let total = displays.count + (builtInOff ? 1 : 0)
-        return "\(total) display\(total == 1 ? "" : "s")" + (builtInOff ? " · built-in off" : "")
     }
 
     // MARK: Modes
@@ -226,10 +220,10 @@ final class AppModel: ObservableObject {
         if let mode = d.model.mode(output: output, stop: stop, refresh: hz) { apply(mode, to: d, confirm: true) }
     }
 
-    func setRefresh(_ d: Display, _ hz: Double) {
-        log.notice("setRefresh \(hz)")
-        guard let pos = d.position, hz != pos.refresh,
-              let mode = d.model.mode(output: pos.output, stop: pos.stop, refresh: hz) else { return }
+    func setRefresh(_ d: Display, _ rate: RefreshRate) {
+        log.notice("setRefresh \(rate.description, privacy: .public)")
+        guard let pos = d.position, !rate.matches(pos.refresh),
+              let mode = d.model.mode(output: pos.output, stop: pos.stop, refresh: rate) else { return }
         apply(mode, to: d, confirm: true)
     }
 
@@ -266,7 +260,7 @@ final class AppModel: ObservableObject {
     }
 
     private func restoreMode(_ d: Display) {
-        guard let saved = settings.prefs(d.uuid).mode, let mode = d.model.mode(for: saved), mode != d.current else { return }
+        guard let saved = settings.prefs(d.uuid).mode, let mode = d.model.mode(for: saved, current: d.current), mode != d.current else { return }
         log.notice("restore \(d.name, privacy: .public) -> \(mode.width)x\(mode.height)@\(mode.refresh)")
         lastOwnChange = Date()
         Displays.apply(mode, to: d.id)
@@ -327,6 +321,7 @@ final class AppModel: ObservableObject {
         for d in displays {
             if d.isBuiltin {
                 brightness[d.id] = Brightness.builtInSupported(d.id) ? Brightness.builtIn(d.id) : nil
+                applySuggestion(to: [d])
             } else if softwareDimmed.contains(d.id) {
                 continue
             } else if let channel = ddc[d.id] {
@@ -335,6 +330,7 @@ final class AppModel: ObservableObject {
                     guard let value else { return self.useSoftware(d) }
                     guard Date().timeIntervalSince(self.lastBrightnessChange) > 2 else { return }
                     if self.brightness[d.id] != value { self.brightness[d.id] = value }
+                    self.applySuggestion(to: [d])
                 }
             } else {
                 useSoftware(d)
@@ -350,14 +346,17 @@ final class AppModel: ObservableObject {
         if softwareDimmed.insert(d.id).inserted || brightness[d.id] == nil { brightness[d.id] = level }
         log.notice("\(d.name, privacy: .public): no DDC, software brightness \(level)")
         if level < 1 { Brightness.dim(d.id, level) }
+        applySuggestion(to: [d])
     }
 
-    /// Color profile changes reset gamma, so software dimming goes back on after them.
-    private func reapplySoftwareBrightness() {
-        let dimmed = softwareDimmed.compactMap { id in brightness[id].map { (id, $0) } }.filter { $0.1 < 1 }
-        guard !dimmed.isEmpty else { return }
-        Brightness.restoreSoftware()
-        for (id, level) in dimmed { Brightness.dim(id, level) }
+    /// A profile change resets gamma when macOS applies it, a moment later, unless a table was
+    /// set after the change. So dimming is set again straight after every profile change, and
+    /// once more when macOS reports the change applied. Setting the table directly, without
+    /// restoring ColorSync's first, keeps the screen from flashing to full brightness.
+    func reapplySoftwareBrightness() {
+        for id in softwareDimmed {
+            if let level = brightness[id], level < 1 { Brightness.dim(id, level) }
+        }
     }
 
     /// Called when the panel opens: the brightness keys or the monitor's own buttons may
@@ -377,6 +376,22 @@ final class AppModel: ObservableObject {
             settings.displays[d.uuid, default: DisplayPrefs()].brightness = v
         } else {
             ddc[d.id]?.write(v)
+        }
+    }
+
+    /// Moves each display to the suggested brightness once per period (from sunrise, from
+    /// sunset, and at night): the first time Open Display sees the display in that period.
+    /// A slider moved after that keeps its level until the next period starts.
+    func applySuggestion(to targets: [Display]? = nil, now: Date = .now) {
+        #if DEBUG
+        if CommandLine.arguments.contains("-preview") { return }   // design previews leave brightness alone
+        #endif
+        let s = suggestion(at: now)
+        let period = s.periodID(at: now, calendar: .current)
+        for d in targets ?? displays where brightness[d.id] != nil && !d.uuid.isEmpty {
+            guard settings.takeSuggestion(period, for: d.uuid) else { continue }
+            log.notice("\(d.name, privacy: .public): suggested brightness \(s.level) for \(period, privacy: .public)")
+            setBrightness(d, s.level)
         }
     }
 
@@ -408,37 +423,24 @@ final class AppModel: ObservableObject {
 
     var hasMonitor: Bool { displays.contains { !$0.isBuiltin } }
 
-    func setBuiltIn(_ on: Bool) {
-        guard let id = builtInID, on != builtInOn else { return }
-        log.notice("built-in -> \(on ? "on" : "off", privacy: .public) by hand")
-        lastOwnChange = Date()
-        if on {
-            guard !lidClosed else { return }
-            if hasMonitor && settings.autoOffBuiltIn { overridden = true }
-            if BuiltInDisplay.setEnabled(id, true) { turnedOffByUs = false }
-        } else {
-            guard hasMonitor else { return }   // never switch off the only screen
-            if BuiltInDisplay.setEnabled(id, false) { turnedOffByUs = true }
-        }
-        refresh()
-    }
-
+    /// The one built-in switch. Off brings the built-in back on, whoever turned it off:
+    /// there's no other switch for it in the panel.
     func setAutoOff(_ on: Bool) {
         settings.autoOffBuiltIn = on
-        overridden = false
+        if !on, builtInID != nil, !builtInOn, !lidClosed { turnedOffByUs = true }
         applyBuiltInRule()
     }
 
     private func applyBuiltInRule() {
         guard isLaptop, let id = builtInID else { return }
-        switch builtInAction(autoOff: settings.autoOffBuiltIn, overridden: overridden, hasMonitor: hasMonitor,
+        switch builtInAction(autoOff: settings.autoOffBuiltIn, hasMonitor: hasMonitor,
                              builtInOn: builtInOn, turnedOffByUs: turnedOffByUs, lidClosed: lidClosed) {
         case .turnOff:
             log.notice("built-in -> off (monitor connected)")
             lastOwnChange = Date()
             if BuiltInDisplay.setEnabled(id, false) { turnedOffByUs = true }
         case .turnOn:
-            log.notice("built-in -> on (no monitor)")
+            log.notice("built-in -> on (\(self.hasMonitor ? "switch off" : "no monitor", privacy: .public))")
             lastOwnChange = Date()
             if BuiltInDisplay.setEnabled(id, true) { turnedOffByUs = false }
         case .none:

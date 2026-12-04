@@ -41,7 +41,7 @@ public sealed partial class PanelWindow : Window
     private string _tabsKey = "", _resolutionsKey = "", _ratesKey = "";
     private List<string> _tabIds = [];
     private List<Resolution> _resolutions = [];
-    private List<int> _rates = [];
+    private List<RefreshChoice> _rates = [];
     private List<int> _stops = [];
 
     public PanelWindow(AppModel model, Func<Point32> anchor, Action quit)
@@ -92,7 +92,6 @@ public sealed partial class PanelWindow : Window
         // Segmented re-applies the first selection it was ever given when its template loads,
         // which can be stale by then. Selections before Loaded are ignored; this puts the right one back.
         TabPicker.Loaded += (_, _) => Render();
-        RefreshPicker.Loaded += (_, _) => Render();
 
         SizeSlider.ThumbToolTipValueConverter = new StopLabel(this);
         CompareButton.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty, (_, _) => OnCompare());
@@ -242,7 +241,7 @@ public sealed partial class PanelWindow : Window
         if (brightness is { } level) RenderBrightness(level);
         if (on is { Current: { } current }) RenderDisplay(on, current);
         if (on is not null) RenderColor(on);
-        if (builtInTab && d is not null) RenderBuiltIn(d);
+        if (builtInTab && d is not null) AutoOffToggle.IsOn = _model.Settings.AutoOffBuiltIn;
     }
 
     private void RenderPending()
@@ -339,28 +338,21 @@ public sealed partial class PanelWindow : Window
         }
         ResolutionBox.SelectedIndex = _resolutions.IndexOf(current.Resolution);
 
-        // Refresh rate: buttons for a few rates, a list for many.
-        var rates = d.Model.Rates(current.Resolution);
+        // Refresh rate: a list, Dynamic first when the display can use it, then highest first.
+        var rates = AppModel.RefreshChoices(d);
         key = string.Join("|", rates);
         if (key != _ratesKey)
         {
             _ratesKey = key;
             _rates = rates.ToList();
-            RefreshPicker.Items.Clear();
             RefreshBox.Items.Clear();
-            foreach (var hz in _rates)
-            {
-                RefreshPicker.Items.Add(new SegmentedItem { Content = $"{hz} Hz" });
-                RefreshBox.Items.Add($"{hz} Hz");
-            }
+            foreach (var choice in _rates) RefreshBox.Items.Add(choice.ToString());
         }
-        RefreshText.Text = $"{current.RefreshHz} Hz";
+        var now = AppModel.CurrentRefresh(d);
+        RefreshText.Text = now?.ToString() ?? "";
         RefreshText.Visibility = Show(_rates.Count <= 1);
-        RefreshPicker.Visibility = Show(_rates.Count is > 1 and <= 5);
-        RefreshBox.Visibility = Show(_rates.Count > 5);
-        int rate = _rates.IndexOf(current.RefreshHz);
-        RefreshPicker.SelectedIndex = rate;
-        RefreshBox.SelectedIndex = rate;
+        RefreshBox.Visibility = Show(_rates.Count > 1);
+        RefreshBox.SelectedIndex = now is { } n ? _rates.IndexOf(n) : -1;
     }
 
     /// <summary>The Size labels for a scale. Also used while the slider is moving, before the scale applies.</summary>
@@ -399,16 +391,6 @@ public sealed partial class PanelWindow : Window
         SetupButton.Content = color.Kind == ColorKind.Failed ? "Try again" : "Set up";
         ColorWarning.Visibility = Show(warn);
         SetTip(ColorWarning, warn ? color.Message : null);
-    }
-
-    private void RenderBuiltIn(DisplayState b)
-    {
-        bool on = b.Info.IsActive;
-        BuiltInToggle.IsOn = on;
-        // Never switch off the only screen.
-        BuiltInToggle.IsEnabled = !on || _model.HasMonitor;
-        SetTip(BuiltInRow, BuiltInToggle.IsEnabled ? null : "It’s the only display, so it stays on");
-        AutoOffToggle.IsOn = _model.Settings.AutoOffBuiltIn;
     }
 
     private void RenderSettings()
@@ -461,9 +443,8 @@ public sealed partial class PanelWindow : Window
 
     private void OnRefreshChanged(object sender, SelectionChangedEventArgs e)
     {
-        var list = ReferenceEquals(sender, RefreshBox) ? (Selector)RefreshBox : RefreshPicker;
-        int i = list.SelectedIndex;
-        if (_rendering || !list.IsLoaded || i < 0 || i >= _rates.Count || Selected is not { } d) return;
+        int i = RefreshBox.SelectedIndex;
+        if (_rendering || i < 0 || i >= _rates.Count || Selected is not { } d) return;
         _model.SetRefresh(d, _rates[i]);
     }
 
@@ -485,13 +466,6 @@ public sealed partial class PanelWindow : Window
     private void OnCompare()
     {
         if (Selected is { } d && CompareButton.Visibility == Visibility.Visible) _model.Compare(d, CompareButton.IsPressed);
-    }
-
-    private void OnBuiltInToggled(object sender, RoutedEventArgs e)
-    {
-        if (_rendering) return;
-        _model.SetBuiltIn(BuiltInToggle.IsOn);
-        Render();                                              // puts the switch back if nothing changed
     }
 
     private void OnAutoOffToggled(object sender, RoutedEventArgs e)

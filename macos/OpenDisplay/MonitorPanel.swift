@@ -44,8 +44,16 @@ enum MonitorPanel {
         let hiDPI = bool(m, "isHiDPI")
         let pw = int(m, "pixelsWide") ?? (hiDPI ? w * 2 : w)
         let ph = int(m, "pixelsHigh") ?? (hiDPI ? h * 2 : h)
+        // A variable mode (ProMotion, or "Variable (48–144 Hertz)" on an Adaptive-Sync monitor)
+        // reports its range. A fixed mode reports its rate rounded down (59 for 59.94 Hz) and
+        // the exact rate as its low end.
+        let variable = bool(m, "isVRR")
+        let top = double(m, "refreshRate") ?? 0
+        let low = double(m, "minRefreshRate") ?? 0
+        let refresh = !variable && low > 0 && abs(low - top) < 1 ? low : top
         return RawMode(width: w, height: h, pixelWidth: max(pw, hiDPI ? w * 2 : w), pixelHeight: max(ph, hiDPI ? h * 2 : h),
-                       refresh: double(m, "refreshRate") ?? 0, isNative: bool(m, "isNativeMode"), id: Int32(number))
+                       refresh: refresh, isNative: bool(m, "isNativeMode"), id: Int32(number),
+                       isVariable: variable, minRefresh: variable ? low : 0, isProMotion: variable && bool(m, "isProMotion"))
     }
 
     /// Every desktop mode and the current one, or nil if MonitorPanel isn't available.
@@ -57,7 +65,8 @@ enum MonitorPanel {
         let all = list.filter { !bool($0, "isInterlaced") && (!checksSafe || bool($0, "isSafeMode")) }
             .compactMap(raw)
             // Desktop sizes only, and no film/TV rates (24, 25, 30 Hz) next to real refresh rates.
-            .filter { $0.width >= 800 && $0.height >= 500 && ($0.refresh == 0 || $0.refresh >= 48) }
+            // 47.95 Hz stays: System Settings offers it on a MacBook Pro.
+            .filter { $0.width >= 800 && $0.height >= 500 && ($0.refresh == 0 || $0.refresh >= 47) }
         let current = (d.value(forKey: "currentMode") as? NSObject).flatMap(raw)
         return (all, current)
     }

@@ -11,7 +11,8 @@ public enum DayPeriod { Day, Evening, Night }
 
 /// <summary>
 /// The brightness that suits the time of day, shown as a mark on the Brightness slider.
-/// It's only ever shown: Open Display never moves the slider by itself. The same as the macOS version.
+/// Open Display moves each display to it once when a period starts; after that the slider is
+/// the person's until the next period. The same as the macOS version.
 /// </summary>
 public readonly record struct BrightnessSuggestion(DayPeriod Period)
 {
@@ -47,6 +48,17 @@ public readonly record struct BrightnessSuggestion(DayPeriod Period)
         var eveningEnd = night > hourAfterSunset ? night : hourAfterSunset;
         if (date >= s.Sunset && date < eveningEnd) return new(DayPeriod.Evening);
         return new(DayPeriod.Night);
+    }
+
+    /// <summary>
+    /// Names the period this suggestion covers, such as "2026-12-04 evening". Night runs past
+    /// midnight, so its early hours carry the date the night began.
+    /// </summary>
+    public string PeriodId(DateTimeOffset date, TimeZoneInfo zone)
+    {
+        var local = TimeZoneInfo.ConvertTime(date, zone).DateTime;
+        if (Period == DayPeriod.Night && local.Hour < 12) local = local.AddDays(-1);
+        return local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " " + Period.ToString().ToLowerInvariant();
     }
 }
 

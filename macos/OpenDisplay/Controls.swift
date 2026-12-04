@@ -40,25 +40,57 @@ struct TickSlider: NSViewRepresentable {
 }
 
 /// A capsule button that reports press and release, for Hold to Compare.
-struct HoldButtonStyle: ButtonStyle {
+///
+/// AppKit tracks the press, so it lasts until the mouse button really goes up. A SwiftUI
+/// button press doesn't: Compare switches the display's profile, the menu-bar panel redraws
+/// for the new colours, and SwiftUI ends the press about a third of a second in.
+struct HoldButton: View {
+    let title: String
+    var help: String
+    let onPress: (Bool) -> Void
+    @State private var pressed = false
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 12))
+            .padding(.horizontal, 12)
+            .frame(height: 24)
+            .background(pressed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary), in: Capsule())
+            .overlay(PressTracker(help: help) { down in
+                pressed = down
+                onPress(down)
+            })
+            .accessibilityElement()
+            .accessibilityLabel(title)
+            .accessibilityHint(help)
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
+private struct PressTracker: NSViewRepresentable {
+    let help: String
     let onPress: (Bool) -> Void
 
-    func makeBody(configuration: Configuration) -> some View {
-        HoldLabel(configuration: configuration, onPress: onPress)
+    func makeNSView(context: Context) -> TrackingView { TrackingView() }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onPress = onPress
+        view.toolTip = help
     }
 
-    private struct HoldLabel: View {
-        let configuration: ButtonStyleConfiguration
-        let onPress: (Bool) -> Void
+    final class TrackingView: NSView {
+        var onPress: ((Bool) -> Void)?
 
-        var body: some View {
-            configuration.label
-                .font(.system(size: 12))
-                .padding(.horizontal, 12)
-                .frame(height: 24)
-                .background(configuration.isPressed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary), in: Capsule())
-                .contentShape(Capsule())
-                .onChange(of: configuration.isPressed) { _, pressed in onPress(pressed) }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            let report = onPress
+            report?(true)
+            // Waits for the mouse-up, even if the panel redraws or this view is replaced meanwhile.
+            while let next = NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantFuture,
+                                             inMode: .eventTracking, dequeue: true),
+                  next.type != .leftMouseUp {}
+            report?(false)
         }
     }
 }

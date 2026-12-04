@@ -105,7 +105,9 @@ public static class SelfTest
             var rates = model.Rates(cur.Resolution);
             r.Line($"  now: {cur.Resolution} · {cur.RefreshHz} Hz · native {model.Native}");
             r.Line($"  Resolution: {string.Join(", ", resolutions)}");
-            r.Line($"  Refresh rate: {string.Join(", ", rates.Select(hz => $"{hz} Hz"))}");
+            var dynamic = DisplayConfig.GetDynamicRefresh(d);
+            r.Line($"  Refresh rate: {string.Join(", ", ModeModel.RefreshChoices(rates, dynamic?.UpToHz))}"
+                   + (dynamic is { On: true } ? " · Dynamic on" : ""));
             r.Check(resolutions.Contains(cur.Resolution), $"{d.Name}: current resolution is listed");
             r.Check(resolutions.Count > 0 && resolutions[0] == model.Native, $"{d.Name}: native resolution listed first");
             r.Check(rates.Contains(cur.RefreshHz), $"{d.Name}: current refresh rate is offered");

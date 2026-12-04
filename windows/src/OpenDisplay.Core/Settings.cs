@@ -21,6 +21,29 @@ public sealed class AppSettings
     public bool AutoOffBuiltIn { get; set; } = true;
     /// <summary>Put back the chosen mode, scale and colour when a display reconnects.</summary>
     public bool RestoreOnReconnect { get; set; } = true;
+    /// <summary>
+    /// The period whose suggested brightness was last applied ("2026-12-04 evening") and the
+    /// displays that got it, so each display gets it once per period, across restarts too.
+    /// </summary>
+    public string? SuggestedPeriod { get; set; }
+    public List<string> SuggestedDisplays { get; set; } = [];
+
+    /// <summary>
+    /// Records that <paramref name="display"/> gets the suggested brightness for
+    /// <paramref name="period"/>. False when it already had it: then the person's own level
+    /// stands until the next period.
+    /// </summary>
+    public bool TakeSuggestion(string period, string display)
+    {
+        if (SuggestedPeriod != period)
+        {
+            SuggestedPeriod = period;
+            SuggestedDisplays = [];
+        }
+        if (SuggestedDisplays.Contains(display)) return false;
+        SuggestedDisplays.Add(display);
+        return true;
+    }
 
     public DisplayPrefs Prefs(string id) => Displays.TryGetValue(id, out var p) ? p : new DisplayPrefs();
 
@@ -63,19 +86,14 @@ public enum BuiltInAction { None, TurnOff, TurnOn }
 public static class BuiltInRule
 {
     /// <summary>
-    /// The rule behind "Turn off when a monitor connects", the same as on macOS.
-    /// <paramref name="overridden"/> is true when the person switched the built-in back on by
-    /// hand while a monitor was connected; that holds until the set of monitors changes.
+    /// The rule behind the one built-in switch, "Turn off with a monitor", the same as on macOS:
+    /// with it on, the built-in is off while a monitor is connected. Once the last monitor is
+    /// unplugged, or the switch goes off, the built-in comes back on (only if Open Display
+    /// turned it off, and never into a closed lid).
     /// </summary>
-    public static BuiltInAction Decide(bool autoOff, bool overridden, bool hasMonitor, bool builtInOn,
-                                       bool turnedOffByUs, bool lidClosed)
+    public static BuiltInAction Decide(bool autoOff, bool hasMonitor, bool builtInOn, bool turnedOffByUs, bool lidClosed)
     {
-        if (!hasMonitor)
-        {
-            // Never leave the laptop without a screen: bring back what we switched off.
-            return !builtInOn && turnedOffByUs && !lidClosed ? BuiltInAction.TurnOn : BuiltInAction.None;
-        }
-        if (!autoOff || overridden) return BuiltInAction.None;
-        return builtInOn ? BuiltInAction.TurnOff : BuiltInAction.None;
+        if (autoOff && hasMonitor) return builtInOn ? BuiltInAction.TurnOff : BuiltInAction.None;
+        return !builtInOn && turnedOffByUs && !lidClosed ? BuiltInAction.TurnOn : BuiltInAction.None;
     }
 }

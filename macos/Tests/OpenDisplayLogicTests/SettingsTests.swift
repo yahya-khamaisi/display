@@ -13,6 +13,8 @@ final class SettingsTests: XCTestCase {
         var s = AppSettings()
         s.autoOffBuiltIn = false
         s.builtInID = 1
+        s.suggestedPeriod = "2026-12-04 evening"
+        s.suggestedDisplays = ["A"]
         s.displays["A"] = DisplayPrefs(mode: SavedMode(width: 2048, height: 1152, hiDPI: true, refresh: 144, outputWidth: 2560, outputHeight: 1440), accurateColor: false, brightness: 0.45)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("config.json")
         try s.save(to: url)
@@ -27,6 +29,15 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(s.prefs("A").brightness, "no software brightness until one is chosen")
     }
 
+    func testSuggestionOncePerDisplayPerPeriod() {
+        var s = AppSettings()
+        XCTAssertTrue(s.takeSuggestion("2026-12-04 day", for: "A"), "first time in a period")
+        XCTAssertFalse(s.takeSuggestion("2026-12-04 day", for: "A"), "then the person's level stands")
+        XCTAssertTrue(s.takeSuggestion("2026-12-04 day", for: "B"), "another display still gets it")
+        XCTAssertTrue(s.takeSuggestion("2026-12-04 evening", for: "A"), "a new period starts over")
+        XCTAssertEqual(s.suggestedDisplays, ["A"])
+    }
+
     func testUnreadableFileGivesDefaults() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         try Data("not json".utf8).write(to: url)
@@ -35,35 +46,40 @@ final class SettingsTests: XCTestCase {
 }
 
 final class BuiltInRuleTests: XCTestCase {
+    private func action(switchOn: Bool, monitor: Bool, builtInOn: Bool, byUs: Bool, lid: Bool = false) -> BuiltInAction {
+        builtInAction(autoOff: switchOn, hasMonitor: monitor, builtInOn: builtInOn, turnedOffByUs: byUs, lidClosed: lid)
+    }
+
     func testTurnsOffWhenAMonitorConnects() {
-        XCTAssertEqual(builtInAction(autoOff: true, overridden: false, hasMonitor: true, builtInOn: true, turnedOffByUs: false, lidClosed: false), .turnOff)
-    }
-
-    func testLeavesItAloneWhenTheRuleIsOff() {
-        XCTAssertEqual(builtInAction(autoOff: false, overridden: false, hasMonitor: true, builtInOn: true, turnedOffByUs: false, lidClosed: false), .none)
-    }
-
-    func testRespectsTurningItBackOnByHand() {
-        XCTAssertEqual(builtInAction(autoOff: true, overridden: true, hasMonitor: true, builtInOn: true, turnedOffByUs: false, lidClosed: false), .none)
-    }
-
-    func testComesBackWhenTheMonitorIsUnplugged() {
-        XCTAssertEqual(builtInAction(autoOff: true, overridden: false, hasMonitor: false, builtInOn: false, turnedOffByUs: true, lidClosed: false), .turnOn)
-    }
-
-    func testComesBackEvenIfTheRuleWasTurnedOffMeanwhile() {
-        XCTAssertEqual(builtInAction(autoOff: false, overridden: false, hasMonitor: false, builtInOn: false, turnedOffByUs: true, lidClosed: false), .turnOn)
-    }
-
-    func testDoesNotTouchADisplaySomeoneElseTurnedOff() {
-        XCTAssertEqual(builtInAction(autoOff: true, overridden: false, hasMonitor: false, builtInOn: false, turnedOffByUs: false, lidClosed: false), .none)
-    }
-
-    func testClosedLidStaysOff() {
-        XCTAssertEqual(builtInAction(autoOff: true, overridden: false, hasMonitor: false, builtInOn: false, turnedOffByUs: true, lidClosed: true), .none)
+        XCTAssertEqual(action(switchOn: true, monitor: true, builtInOn: true, byUs: false), .turnOff)
     }
 
     func testAlreadyOffWithAMonitorNeedsNothing() {
-        XCTAssertEqual(builtInAction(autoOff: true, overridden: false, hasMonitor: true, builtInOn: false, turnedOffByUs: true, lidClosed: false), .none)
+        XCTAssertEqual(action(switchOn: true, monitor: true, builtInOn: false, byUs: true), .none)
+    }
+
+    func testComesBackWhenTheMonitorIsUnplugged() {
+        XCTAssertEqual(action(switchOn: true, monitor: false, builtInOn: false, byUs: true), .turnOn)
+    }
+
+    func testComesBackWhenTheSwitchGoesOff() {
+        XCTAssertEqual(action(switchOn: false, monitor: true, builtInOn: false, byUs: true), .turnOn)
+    }
+
+    func testSwitchOffLeavesAnOnDisplayAlone() {
+        XCTAssertEqual(action(switchOn: false, monitor: true, builtInOn: true, byUs: false), .none)
+    }
+
+    func testNeverTurnsOffTheOnlyScreen() {
+        XCTAssertEqual(action(switchOn: true, monitor: false, builtInOn: true, byUs: false), .none)
+    }
+
+    func testDoesNotTouchADisplaySomeoneElseTurnedOff() {
+        XCTAssertEqual(action(switchOn: true, monitor: false, builtInOn: false, byUs: false), .none)
+    }
+
+    func testClosedLidStaysOff() {
+        XCTAssertEqual(action(switchOn: true, monitor: false, builtInOn: false, byUs: true, lid: true), .none)
+        XCTAssertEqual(action(switchOn: false, monitor: true, builtInOn: false, byUs: true, lid: true), .none)
     }
 }

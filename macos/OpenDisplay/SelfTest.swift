@@ -53,11 +53,11 @@ enum SelfTest {
             let stops = d.model.stops(at: pos.output)
             let rates = d.model.rates(at: pos.output, stop: pos.stop)
             let outputs = d.model.outputs(including: pos.output)
-            r.lines.append("  now: looks like \(current.size)\(current.isHiDPI ? " HiDPI" : "") · drawn \(current.backing) · \(ModeModel.refreshLabel(current.refresh))")
+            r.lines.append("  now: looks like \(current.size)\(current.isHiDPI ? " HiDPI" : "") · drawn \(current.backing) · \(current.rate)")
             r.lines.append("  native: \(d.model.native)")
             r.lines.append("  Resolution: \(outputs.map(\.description).joined(separator: ", ")) · current \(pos.output)")
             r.lines.append("  Size: \(stops.map { $0.size.description + ($0.isHiDPI ? " HiDPI" : "") }.joined(separator: ", "))")
-            r.lines.append("  Refresh Rate: \(rates.map(ModeModel.refreshLabel).joined(separator: ", "))")
+            r.lines.append("  Refresh Rate: \(rates.map(\.description).joined(separator: ", "))")
             r.check(stops.contains(pos.stop), "\(d.name): current size is on the Size slider")
             r.check(rates.contains(pos.refresh), "\(d.name): current refresh rate is offered")
             r.check(outputs.first == d.model.native, "\(d.name): native resolution listed first")
@@ -97,10 +97,10 @@ enum SelfTest {
                 r.lines.append("  Brightness: \(saved) · dimmed in software (\(channels[d.id] == nil ? "no DDC channel" : "DDC didn't answer"))")
             }
             entry["brightness"] = level ?? NSNull()
-            entry["current"] = ["width": current.width, "height": current.height, "hiDPI": current.isHiDPI, "refresh": ModeModel.normalized(current.refresh)]
+            entry["current"] = ["width": current.width, "height": current.height, "hiDPI": current.isHiDPI, "refresh": ModeModel.normalized(current.refresh), "variable": current.isVariable]
             entry["resolutions"] = outputs.map(\.description)
             entry["sizes"] = stops.map(\.key)
-            entry["rates"] = rates
+            entry["rates"] = rates.map(\.description)
             list.append(entry)
         }
         let zone = TimeZone.current.identifier

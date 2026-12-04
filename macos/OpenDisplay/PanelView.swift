@@ -60,20 +60,21 @@ struct MainPage: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// Tabs when their names fit the panel, a menu when they don't (many monitors, long names).
     private var picker: some View {
-        Picker("Display", selection: $model.selectedTab) {
+        let tabs = Picker("Display", selection: $model.selectedTab) {
             ForEach(model.tabs) { Text($0.label).tag($0.id) }
         }
-        .pickerStyle(.segmented)
         .labelsHidden()
-        .controlSize(.large)
+        return ViewThatFits(in: .horizontal) {
+            tabs.pickerStyle(.segmented).controlSize(.large)
+            tabs.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
+    /// One switch: off while a monitor is connected, back on when it's unplugged.
     private var builtInModule: some View {
         Module {
-            ToggleRow(title: "Built-in Display",
-                      isOn: Binding(get: { model.builtInOn }, set: { model.setBuiltIn($0) }))
-                .disabled((model.lidClosed && !model.builtInOn) || (model.builtInOn && !model.hasMonitor))
             ToggleRow(title: "Turn Off With a Monitor",
                       isOn: Binding(get: { model.settings.autoOffBuiltIn }, set: { model.setAutoOff($0) }))
                 .help("Turns the built-in display off while a monitor is connected, and back on when it’s unplugged")
@@ -137,20 +138,18 @@ struct DisplayModule: View {
                     .pickerStyle(.menu).labelsHidden().fixedSize()
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Refresh Rate")
+                // A menu, like Resolution: ProMotion or Variable first, then fixed rates, highest first.
+                Row(title: "Refresh Rate") {
                     if rates.count > 1 {
                         Picker("Refresh Rate", selection: Binding(get: { pos.refresh }, set: { model.setRefresh(display, $0) })) {
-                            ForEach(rates, id: \.self) { Text(ModeModel.refreshLabel($0)).tag($0) }
+                            ForEach(rates, id: \.self) { Text($0.description).tag($0) }
                         }
-                        .pickerStyle(.segmented).labelsHidden()
+                        .pickerStyle(.menu).labelsHidden().fixedSize()
                     } else {
-                        Text(ModeModel.refreshLabel(pos.refresh)).foregroundStyle(.secondary)
+                        Text(pos.refresh.description).foregroundStyle(.secondary)
                     }
                 }
-                .padding(.horizontal, Metrics.inset)
-                .padding(.top, 4)
-                .padding(.bottom, 8)
+                .padding(.bottom, 4)
             }
         }
     }
@@ -174,7 +173,7 @@ extension BrightnessSuggestion {
 }
 
 /// Brightness for one display. The mark under the slider shows the level that suits the
-/// time of day; only the person moves the slider.
+/// time of day. The model moves the slider there once per period; after that it's the person's.
 struct BrightnessModule: View {
     @EnvironmentObject var model: AppModel
     let display: Display
@@ -242,9 +241,9 @@ struct ColorModule: View {
         Module {
             Row(title: "Accurate Color") {
                 if on {
-                    Button("Compare") {}
-                        .buttonStyle(HoldButtonStyle { model.compare(display, pressing: $0) })
-                        .help("Hold to see the colors without correction")
+                    HoldButton(title: "Compare", help: "Hold to see the colors without correction") {
+                        model.compare(display, pressing: $0)
+                    }
                 }
                 Toggle("Accurate Color", isOn: Binding(get: { on }, set: { model.setAccurate(display, $0) }))
                     .toggleStyle(.switch).controlSize(.small).labelsHidden()

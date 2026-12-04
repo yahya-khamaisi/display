@@ -65,8 +65,8 @@ enum Brightness {
         CGSetDisplayTransferByTable(id, UInt32(r.count), r, g, b)
     }
 
-    /// Puts every display's gamma back to ColorSync's and forgets the captured tables.
-    /// Profile changes reset gamma, so dimming is applied again after this.
+    /// Puts every display's gamma back to ColorSync's and forgets the captured tables, when
+    /// Open Display quits.
     static func restoreSoftware() {
         CGDisplayRestoreColorSyncSettings()
         originals.removeAll()

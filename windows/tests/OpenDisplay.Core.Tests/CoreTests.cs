@@ -117,7 +117,15 @@ public class ModeModelTests
         Assert.Contains(new Resolution(1600, 1200), Asus().Resolutions(new Resolution(1600, 1200)));
 
     [Fact]
-    public void RatesAreLowestFirst() => Assert.Equal(new[] { 60, 100, 144 }, Asus().Rates(new Resolution(1920, 1080)));
+    public void RatesAreHighestFirst() => Assert.Equal(new[] { 144, 100, 60 }, Asus().Rates(new Resolution(1920, 1080)));
+
+    [Fact]
+    public void DynamicComesFirstInTheRefreshList()
+    {
+        Assert.Equal(new[] { "Dynamic (up to 144 Hz)", "144 Hz", "120 Hz", "60 Hz" },
+                     ModeModel.RefreshChoices(new[] { 60, 120, 144 }, dynamicUpTo: 144).Select(c => c.ToString()));
+        Assert.Equal(new[] { "120 Hz", "60 Hz" }, ModeModel.RefreshChoices(new[] { 60, 120 }, null).Select(c => c.ToString()));
+    }
 
     [Fact]
     public void NativeFallsBackToTheLargestMode() =>
@@ -183,15 +191,18 @@ public class SettingsTests
 public class BuiltInRuleTests
 {
     [Theory]
-    [InlineData(true, false, true, true, false, false, BuiltInAction.TurnOff)]   // monitor connects
-    [InlineData(false, false, true, true, false, false, BuiltInAction.None)]     // rule off
-    [InlineData(true, true, true, true, false, false, BuiltInAction.None)]       // turned back on by hand
-    [InlineData(true, false, false, false, true, false, BuiltInAction.TurnOn)]   // monitor unplugged
-    [InlineData(false, false, false, false, true, false, BuiltInAction.TurnOn)]  // rule turned off meanwhile
-    [InlineData(true, false, false, false, false, false, BuiltInAction.None)]    // someone else turned it off
-    [InlineData(true, false, false, false, true, true, BuiltInAction.None)]      // lid closed
-    public void Decides(bool autoOff, bool overridden, bool hasMonitor, bool on, bool byUs, bool lid, BuiltInAction expected) =>
-        Assert.Equal(expected, BuiltInRule.Decide(autoOff, overridden, hasMonitor, on, byUs, lid));
+    //          switch monitor builtInOn byUs   lid
+    [InlineData(true,  true,  true,  false, false, BuiltInAction.TurnOff)]   // monitor connects
+    [InlineData(true,  true,  false, true,  false, BuiltInAction.None)]      // already off with a monitor
+    [InlineData(true,  false, false, true,  false, BuiltInAction.TurnOn)]    // monitor unplugged
+    [InlineData(false, true,  false, true,  false, BuiltInAction.TurnOn)]    // switch turned off
+    [InlineData(false, true,  true,  false, false, BuiltInAction.None)]      // switch off, display on
+    [InlineData(true,  false, true,  false, false, BuiltInAction.None)]      // never the only screen
+    [InlineData(true,  false, false, false, false, BuiltInAction.None)]      // someone else turned it off
+    [InlineData(true,  false, false, true,  true,  BuiltInAction.None)]      // lid closed
+    [InlineData(false, true,  false, true,  true,  BuiltInAction.None)]      // lid closed, switch off
+    public void Decides(bool autoOff, bool hasMonitor, bool on, bool byUs, bool lid, BuiltInAction expected) =>
+        Assert.Equal(expected, BuiltInRule.Decide(autoOff, hasMonitor, on, byUs, lid));
 }
 
 /// <summary>The same cases as the macOS DaylightTests. Every time is given in a named zone, so the machine's own zone doesn't matter.</summary>
@@ -215,6 +226,34 @@ public class DaylightTests
         var s = sun.GetValueOrDefault();
         Assert.Equal(Seconds(Date($"{day} {sunrise}", zone)), Seconds(s.Sunrise), 180.0);
         Assert.Equal(Seconds(Date($"{day} {sunset}", zone)), Seconds(s.Sunset), 180.0);
+    }
+
+    [Fact]
+    public void PeriodIdsNameEachPeriodOnce()
+    {
+        const string zone = "Asia/Jerusalem";
+        var place = new Coordinates(31.781, 35.224);
+        string Id(string when)
+        {
+            var d = Date(when, zone);
+            return BrightnessSuggestion.At(d, Daylight.SunTimes(d, place, Zone(zone)), Zone(zone)).PeriodId(d, Zone(zone));
+        }
+        Assert.Equal("2026-12-01 day", Id("2026-12-01 09:00"));
+        Assert.Equal("2026-12-01 evening", Id("2026-12-01 18:00"));
+        Assert.Equal("2026-12-01 night", Id("2026-12-01 23:00"));
+        Assert.Equal("2026-12-01 night", Id("2026-12-02 03:00"));   // a night keeps the date it began
+        Assert.Equal("2026-12-02 day", Id("2026-12-02 09:00"));
+    }
+
+    [Fact]
+    public void SuggestionOncePerDisplayPerPeriod()
+    {
+        var s = new AppSettings();
+        Assert.True(s.TakeSuggestion("2026-12-04 day", "A"));      // first time in a period
+        Assert.False(s.TakeSuggestion("2026-12-04 day", "A"));     // then the person's level stands
+        Assert.True(s.TakeSuggestion("2026-12-04 day", "B"));      // another display still gets it
+        Assert.True(s.TakeSuggestion("2026-12-04 evening", "A"));  // a new period starts over
+        Assert.Equal(new[] { "A" }, s.SuggestedDisplays);
     }
 
     /// <summary>Expected times are NOAA's (its solar calculator), which matches published tables.</summary>

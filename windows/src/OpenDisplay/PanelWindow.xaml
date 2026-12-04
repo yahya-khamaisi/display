@@ -125,17 +125,18 @@
                                           SelectionChanged="OnResolutionChanged" AutomationProperties.Name="Resolution" />
                             </Grid>
 
-                            <StackPanel Padding="12,4,12,10" Spacing="6">
-                                <Grid>
-                                    <TextBlock Text="Refresh rate" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="RefreshText" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </Grid>
-                                <tk:Segmented x:Name="RefreshPicker" HorizontalAlignment="Stretch" SelectionChanged="OnRefreshChanged"
-                                              AutomationProperties.Name="Refresh rate" />
-                                <ComboBox x:Name="RefreshBox" HorizontalAlignment="Stretch" SelectionChanged="OnRefreshChanged"
-                                          AutomationProperties.Name="Refresh rate" />
-                            </StackPanel>
+                            <!-- A list, like Resolution: Dynamic first when the display can use it, then highest first. -->
+                            <Grid Style="{StaticResource Row}" Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Refresh rate" VerticalAlignment="Center" />
+                                <TextBlock x:Name="RefreshText" Grid.Column="1" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="RefreshBox" Grid.Column="1" MinWidth="180" VerticalAlignment="Center"
+                                          SelectionChanged="OnRefreshChanged" AutomationProperties.Name="Refresh rate" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -163,18 +164,10 @@
                         </Grid>
                     </Border>
 
-                    <!-- The built-in display. While it's off, this is all its tab shows. -->
+                    <!-- The built-in display's one switch: off while a monitor is connected, back on when
+                         it's unplugged. While the built-in is off, this is all its tab shows. -->
                     <Border x:Name="BuiltInModule" Style="{StaticResource Module}">
                         <StackPanel>
-                            <Grid x:Name="BuiltInRow" Style="{StaticResource Row}" Background="Transparent">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Built-in display" VerticalAlignment="Center" />
-                                <ToggleSwitch x:Name="BuiltInToggle" Grid.Column="1" Style="{StaticResource RowToggle}"
-                                              Toggled="OnBuiltInToggled" AutomationProperties.Name="Built-in display" />
-                            </Grid>
                             <Grid Style="{StaticResource Row}" Background="Transparent"
                                   ToolTipService.ToolTip="Turns the built-in display off while a monitor is connected, and back on when it’s unplugged">
                                 <Grid.ColumnDefinitions>
