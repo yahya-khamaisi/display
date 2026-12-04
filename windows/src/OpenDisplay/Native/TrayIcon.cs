@@ -5,7 +5,7 @@ namespace OpenDisplay.Native;
 
 /// <summary>
 /// The notification-area icon, through Shell_NotifyIcon on a hidden window of its own.
-/// The same window hears the broadcasts Open Display cares about: display changes,
+/// The same window hears the broadcasts the app cares about: display changes,
 /// waking from sleep, the taskbar theme changing and Explorer restarting.
 /// It lives on the UI thread, whose message loop delivers its messages.
 /// </summary>
@@ -53,7 +53,7 @@ public sealed class TrayIcon : IDisposable
         };
         RegisterClassExW(ref cls);
         // A hidden top-level tool window, not a message-only one: those miss broadcasts.
-        _hwnd = CreateWindowExW(0x80 /* WS_EX_TOOLWINDOW */, "OpenDisplay.Tray", "Open Display", 0x80000000 /* WS_POPUP */,
+        _hwnd = CreateWindowExW(0x80 /* WS_EX_TOOLWINDOW */, "OpenDisplay.Tray", "Display", 0x80000000 /* WS_POPUP */,
                                 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
         _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
         AllowDarkMenus();
@@ -184,7 +184,7 @@ public sealed class TrayIcon : IDisposable
         AppendMenuW(menu, 0, (UIntPtr)(uint)Command.Open, "Open Display");
         AppendMenuW(menu, 0, (UIntPtr)(uint)Command.Settings, "Settings");
         AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, UIntPtr.Zero, null);
-        AppendMenuW(menu, 0, (UIntPtr)(uint)Command.Quit, "Quit Open Display");
+        AppendMenuW(menu, 0, (UIntPtr)(uint)Command.Quit, "Quit Display");
         SetMenuDefaultItem(menu, (uint)Command.Open, 0);
         // The menu only closes on an outside click if its window is in front.
         SetForegroundWindow(_hwnd);

@@ -49,7 +49,7 @@ enum Brightness {
 
     /// Dims a display's picture in software (its gamma table), for monitors that don't take
     /// brightness over DDC. It can only make the picture darker, and macOS undoes it when
-    /// Open Display quits.
+    /// the app quits.
     static func dim(_ id: CGDirectDisplayID, _ level: Double) {
         if originals[id] == nil {
             let capacity = CGDisplayGammaTableCapacity(id)
@@ -66,7 +66,7 @@ enum Brightness {
     }
 
     /// Puts every display's gamma back to ColorSync's and forgets the captured tables, when
-    /// Open Display quits.
+    /// the app quits.
     static func restoreSoftware() {
         CGDisplayRestoreColorSyncSettings()
         originals.removeAll()

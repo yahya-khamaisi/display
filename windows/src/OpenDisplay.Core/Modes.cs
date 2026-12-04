@@ -26,7 +26,7 @@ public readonly record struct RefreshChoice(int Hz, bool Dynamic = false)
 }
 
 /// <summary>
-/// Groups a display's modes the way Open Display shows them on both platforms:
+/// Groups a display's modes the way the app shows them on both platforms:
 /// Resolution (what the screen is sent), Size (how big things look) and Refresh rate.
 /// On Windows, Size is the display scale: 2560 × 1440 at 125% looks like 2048 × 1152,
 /// the same as "2048 × 1152 HiDPI" on a Mac.

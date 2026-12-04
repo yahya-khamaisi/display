@@ -12,7 +12,7 @@ namespace OpenDisplay.Native;
 /// </summary>
 public static class Brightness
 {
-    /// <summary>The brightness now, or null when the display has none Open Display can change.</summary>
+    /// <summary>The brightness now, or null when the display has none the app can change.</summary>
     public static double? Read(WinDisplay d)
     {
         if (!d.IsActive || d.GdiName.Length == 0) return null;

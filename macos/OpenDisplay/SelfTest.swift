@@ -1,7 +1,8 @@
 import AppKit
 import CoreGraphics
+import ServiceManagement
 
-/// `Open Display --selftest` prints what the app sees and checks it, without changing
+/// `Display --selftest` prints what the app sees and checks it, without changing
 /// anything, then exits. `--selftest --json` prints the same as JSON.
 enum SelfTest {
     static func runIfRequested() {
@@ -29,13 +30,25 @@ enum SelfTest {
         }
     }
 
+    /// Open at Login as macOS has it for this copy of the app.
+    private static var loginStatus: String {
+        switch SMAppService.mainApp.status {
+        case .enabled: "on"
+        case .notRegistered: "off"
+        case .requiresApproval: "waiting for approval in Login Items"
+        case .notFound: "not found"
+        @unknown default: "unknown"
+        }
+    }
+
     static func run() -> Report {
         var r = Report()
         let displays = Displays.all()
         let laptop = BuiltInDisplay.isLaptop
         let settings = AppSettings.load(from: AppModel.settingsURL)
         let builtIn = BuiltInDisplay.findID(remembered: settings.builtInID)
-        r.lines.append("Open Display self-test")
+        r.lines.append("Display self-test")
+        r.lines.append("open at login: \(loginStatus)")
         r.lines.append("laptop: \(laptop) · lid closed: \(BuiltInDisplay.lidClosed) · can switch built-in: \(BuiltInDisplay.canSwitch) · built-in id: \(builtIn.map(String.init) ?? "unknown")")
         r.check(!displays.isEmpty, "at least one active display")
         r.check(!laptop || BuiltInDisplay.canSwitch, "built-in on/off is available on this macOS")

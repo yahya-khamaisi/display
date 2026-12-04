@@ -6,7 +6,7 @@ import ObjectiveC
 /// CoreGraphics only lists some scaled HiDPI sizes while they're active: on a 1440p
 /// monitor, leave 2048 × 1152 HiDPI and it vanishes from `CGDisplayCopyAllDisplayModes`.
 /// MonitorPanel lists every mode System Settings can show ("Show all resolutions"), so
-/// Open Display reads and sets modes through it. It's loaded at run time; without it the
+/// the app reads and sets modes through it. It's loaded at run time; without it the
 /// app falls back to CoreGraphics.
 enum MonitorPanel {
     private static let loaded: Bool = {

@@ -52,7 +52,7 @@ public sealed partial class PanelWindow : Window
         InitializeComponent();
         _hwnd = WindowNative.GetWindowHandle(this);
 
-        Title = "Open Display";
+        Title = "Display";
         SystemBackdrop = new DesktopAcrylicBackdrop();
         var presenter = OverlappedPresenter.Create();
         presenter.IsResizable = false;

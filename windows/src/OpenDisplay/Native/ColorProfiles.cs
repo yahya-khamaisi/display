@@ -72,7 +72,7 @@ public static class ColorProfiles
 
     /// <summary>
     /// Copies a profile into Windows' colour folder. That folder needs administrator rights,
-    /// so Open Display runs a copy of itself elevated for this one step (one UAC prompt).
+    /// so the app runs a copy of itself elevated for this one step (one UAC prompt).
     /// </summary>
     public static bool Install(string profilePath)
     {
@@ -94,10 +94,10 @@ public static class ColorProfiles
         }
     }
 
-    /// <summary>Runs inside the elevated copy: install one of Open Display's own profiles and exit.</summary>
+    /// <summary>Runs inside the elevated copy: install one of the app's own profiles and exit.</summary>
     public static int InstallElevated(string profilePath)
     {
-        // Only profiles Open Display wrote: an .icc file in its Profiles folder.
+        // Only profiles the app wrote: an .icc file in its Profiles folder.
         var full = Path.GetFullPath(profilePath);
         bool ours = Path.GetExtension(full).Equals(".icc", StringComparison.OrdinalIgnoreCase)
                     && Path.GetFileName(Path.GetDirectoryName(full)) == "Profiles"
@@ -123,7 +123,7 @@ public static class ColorProfiles
     }
 
     /// <summary>
-    /// Stops using Open Display's profile for this display, so Windows goes back to the
+    /// Stops using the app's profile for this display, so Windows goes back to the
     /// display's other profiles, and turns automatic color management back off.
     /// </summary>
     public static void Remove(WinDisplay d)

@@ -77,6 +77,9 @@ public sealed class AppModel
         Refresh();
         _knownDisplays = Displays.Where(d => d.Info.IsActive).Select(d => d.Info.Id).ToHashSet();
         if (BuiltIn is { Info.IsActive: false } && HasMonitor && Settings.AutoOffBuiltIn) _turnedOffByUs = true;
+        // The sign-in entry holds the program's path, which changed when OpenDisplay.exe became
+        // Display.exe; starting it puts this copy's path back.
+        if (StartWithWindows) StartWithWindows = true;
         ApplyBuiltInRule();
         ApplyColorAll();
         RefreshBrightness();
@@ -293,7 +296,7 @@ public sealed class AppModel
     // MARK: Brightness
 
     /// <summary>
-    /// 0…1, or null when the display has no brightness Open Display can change (or it hasn't been
+    /// 0…1, or null when the display has no brightness the app can change (or it hasn't been
     /// read yet). Once a display has answered, a later read it misses keeps the last value:
     /// monitors often skip a DDC/CI message right after waking or a mode change.
     /// </summary>
@@ -353,7 +356,7 @@ public sealed class AppModel
 
     /// <summary>
     /// Moves each display to the suggested brightness once per period (from sunrise, from
-    /// sunset, and at night): the first time Open Display sees the display in that period. A
+    /// sunset, and at night): the first time the app sees the display in that period. A
     /// slider moved after that keeps its level until the next period starts. The same as on macOS.
     /// </summary>
     public void ApplySuggestion()

@@ -4,7 +4,7 @@ using OpenDisplay.Native;
 
 namespace OpenDisplay;
 
-/// <summary>Open Display lives in the notification area: one icon, one panel, no other windows.</summary>
+/// <summary>Display lives in the notification area: one icon, one panel, no other windows.</summary>
 public partial class App : Application
 {
     private readonly SingleInstance _instance;
@@ -26,7 +26,7 @@ public partial class App : Application
     {
         var ui = DispatcherQueue.GetForCurrentThread();
         var model = new AppModel(ui);
-        var tray = new TrayIcon("Open Display");
+        var tray = new TrayIcon("Display");
         var panel = new PanelWindow(model, tray.Anchor, Quit);
         (_model, _tray, _panel) = (model, tray, panel);
 

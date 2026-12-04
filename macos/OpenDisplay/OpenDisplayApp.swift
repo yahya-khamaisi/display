@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Open Display lives in one menu-bar panel: no Dock icon, no windows.
+/// Display lives in one menu-bar panel: no Dock icon, no windows.
 @main
 struct OpenDisplayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
@@ -16,7 +16,7 @@ struct OpenDisplayApp: App {
             PanelView().environmentObject(model)
         } label: {
             Image(systemName: "display")
-                .accessibilityLabel("Open Display")
+                .accessibilityLabel("Display")
         }
         .menuBarExtraStyle(.window)
     }
@@ -59,7 +59,7 @@ enum DesignPreview {
             }
         }
         let panel = GlassPanel(rootView: PanelView().environmentObject(AppModel.shared))
-        panel.title = "Open Display preview"
+        panel.title = "Display preview"
         panel.showUnderMenuBar()
     }
 }

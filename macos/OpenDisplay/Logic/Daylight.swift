@@ -7,7 +7,7 @@ struct Coordinates: Equatable {
 }
 
 /// The brightness that suits the time of day, shown as a mark on the Brightness slider.
-/// Open Display moves each display to it once when a period starts; after that the slider
+/// The app moves each display to it once when a period starts; after that the slider
 /// is the person's until the next period.
 struct BrightnessSuggestion: Equatable {
     enum Period: String { case day, evening, night }

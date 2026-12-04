@@ -4,7 +4,7 @@ namespace OpenDisplay.Core;
 public readonly record struct Chromaticity(double X, double Y);
 
 /// <summary>
-/// The parts of a display's EDID (the data it reports about itself) that Open Display uses:
+/// The parts of a display's EDID (the data it reports about itself) that the app uses:
 /// who made it, its name and native size, and its real colours (red, green, blue and white
 /// primaries plus gamma). macOS builds its display profile from exactly these numbers.
 /// </summary>

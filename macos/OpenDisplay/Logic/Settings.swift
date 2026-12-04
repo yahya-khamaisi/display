@@ -14,11 +14,11 @@ struct SavedMode: Codable, Equatable {
     var variable: Bool? = nil
 }
 
-/// What Open Display remembers for one display, keyed by the display's stable id.
+/// What the app remembers for one display, keyed by the display's stable id.
 struct DisplayPrefs: Codable, Equatable {
     var mode: SavedMode?
     var accurateColor = true
-    /// Brightness (0...1) for a monitor Open Display dims in software, because it doesn't
+    /// Brightness (0...1) for a monitor the app dims in software, because it doesn't
     /// take brightness over DDC. Monitors that do keep their own setting.
     var brightness: Double?
 
@@ -94,7 +94,7 @@ enum BuiltInAction: Equatable { case none, turnOff, turnOn }
 
 /// The rule behind the one built-in switch, "Turn Off With a Monitor": with it on, the
 /// built-in is off while a monitor is connected. Once the last monitor is unplugged, or
-/// the switch goes off, the built-in comes back on (only if Open Display turned it off,
+/// the switch goes off, the built-in comes back on (only if the app turned it off,
 /// and never into a closed lid).
 func builtInAction(autoOff: Bool, hasMonitor: Bool, builtInOn: Bool,
                    turnedOffByUs: Bool, lidClosed: Bool) -> BuiltInAction {

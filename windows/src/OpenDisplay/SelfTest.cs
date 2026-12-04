@@ -6,7 +6,7 @@ using OpenDisplay.Native;
 namespace OpenDisplay;
 
 /// <summary>
-/// <c>OpenDisplay.exe --selftest</c> checks what the app sees, the same checks as the macOS
+/// <c>Display.exe --selftest</c> checks what the app sees, the same checks as the macOS
 /// <c>--selftest</c>, without changing anything. The report goes to the terminal it was started
 /// from and to %LOCALAPPDATA%\Open Display\self-test.txt. Exit code 0 when every check passes.
 /// </summary>
@@ -66,7 +66,7 @@ public static class SelfTest
     {
         var settings = AppSettings.Load(AppModel.SettingsPath);
         var displays = DisplayConfig.List();
-        r.Line("Open Display self-test");
+        r.Line("Display self-test");
         r.Line($"Windows {Environment.OSVersion.Version} · {RuntimeInformation.ProcessArchitecture}");
         r.Check(displays.Any(d => d.IsActive), "at least one active display");
         r.Check(displays.Count(d => d.IsBuiltIn) <= 1, "at most one built-in display");

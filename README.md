@@ -1,18 +1,18 @@
-# Open Display
+# Display
 
-Brightness, resolution, size, refresh rate and accurate colour for every display, on macOS and Windows. Open Display is one small panel in the menu bar or the notification area. It's free, with no account and no network access.
+Brightness, resolution, size, refresh rate and accurate colour for every display, on macOS and Windows. Display is one small panel in the menu bar or the notification area. It's free, with no account and no network access.
 
 ## What it does
 
-- **Brightness:** a slider for each display. A small mark under it shows the level that suits the time of day: 80% by day, 50% in the evening, 30% at night, following sunrise and sunset where your time zone is. When each of those starts, Open Display moves every display to that level once. If you move the slider after that, your level stays until the next one starts.
+- **Brightness:** a slider for each display. A small mark under it shows the level that suits the time of day: 80% by day, 50% in the evening, 30% at night, following sunrise and sunset where your time zone is. When each of those starts, the app moves every display to that level once. If you move the slider after that, your level stays until the next one starts.
   - Monitors use their own backlight setting over DDC/CI.
-  - On a Mac, a monitor that doesn't answer DDC (common over HDMI) is dimmed in software instead. That can only make the picture darker, and it's undone when Open Display quits.
+  - On a Mac, a monitor that doesn't answer DDC (common over HDMI) is dimmed in software instead. That can only make the picture darker, and it's undone when the app quits.
 - **Size:** how big everything looks, on a slider from larger text to more space.
   - On a Mac these are the HiDPI sizes: 2048 × 1152 HiDPI on a 1440p monitor, drawn at 4096 × 2304 for sharp text.
   - On Windows this is the display scale: 2560 × 1440 at 125% looks like 2048 × 1152.
 - **Resolution and refresh rate:** what the display is sent. Both are lists. A variable rate comes first when the display has one: **ProMotion** on a MacBook Pro, **Variable** (Adaptive-Sync) on a Mac monitor, **Dynamic** on Windows 11. Each change waits 15 seconds for **Keep**, then goes back by itself, so a mode the display can't show fixes itself.
-- **Accurate colour:** every display reports its real red, green, blue and white in its EDID. Open Display sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it.
-- **Built-in display:** one switch turns a laptop's own screen off while a monitor is connected. It comes back on when the monitor is unplugged, when you switch it off, and when Open Display quits.
+- **Accurate colour:** every display reports its real red, green, blue and white in its EDID. The app sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it.
+- **Built-in display:** one switch turns a laptop's own screen off while a monitor is connected. It comes back on when the monitor is unplugged, when you switch it off, and when the app quits.
 - **Restore after reconnect:** puts back size, resolution, refresh rate and colour when a display reconnects.
 - **Start at login:** Open at Login on macOS, Start with Windows on Windows.
 
@@ -26,7 +26,7 @@ Both versions have the same panel: a tab per display, then Brightness, Size, Res
 | Brightness | Built-in: DisplayServices. Monitors: DDC/CI over IOAVService, or software dimming (gamma) when the monitor doesn't answer | Built-in: WMI (`WmiMonitorBrightnessMethods`). Monitors: DDC/CI (`SetMonitorBrightness`) |
 | Size | HiDPI modes, from the list System Settings uses (MonitorPanel) | Display scale (`DisplayConfigSetDeviceInfo`) |
 | Resolution and refresh rate | MonitorPanel, with CoreGraphics as a fallback | `ChangeDisplaySettingsEx`; Dynamic refresh rate through `SetDisplayConfig` |
-| Accurate colour | macOS's own EDID profile, kept assigned through ColorSync | The same profile built by Open Display, installed and made the default; automatic colour management converts every app |
+| Accurate colour | macOS's own EDID profile, kept assigned through ColorSync | The same profile built by the app, installed and made the default; automatic colour management converts every app |
 | Built-in display | `CGSConfigureDisplayEnabled` | `SetDisplayConfig`, the same switch as Win+P |
 | Settings file | `~/Library/Application Support/Open Display/config.json` | `%APPDATA%\Open Display\settings.json` |
 
@@ -60,7 +60,7 @@ Or build from the command line with the .NET 8 SDK:
 dotnet publish windows/src/OpenDisplay/OpenDisplay.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained -o out
 ```
 
-`out\OpenDisplay.exe` runs without installing anything.
+`out\Display.exe` runs without installing anything.
 
 The shared logic (EDID, colour profile, modes, settings, sunrise and sunset) builds and tests on any system:
 
@@ -71,8 +71,8 @@ dotnet test windows/tests/OpenDisplay.Core.Tests
 Every push also builds both Windows versions on GitHub Actions. Download them from the run's **Artifacts**.
 
 **First run on Windows:**
-- Windows 11 puts new icons under the **^** in the taskbar. Drag Open Display's icon onto the taskbar to keep it in view.
-- Starting `OpenDisplay.exe` again opens the panel.
+- Windows 11 puts new icons under the **^** in the taskbar. Drag Display's icon onto the taskbar to keep it in view.
+- Starting `Display.exe` again opens the panel.
 - Setting up accurate colour for a display may ask for permission once, because the profile goes into Windows' colour folder.
 
 ### Self-test
@@ -80,11 +80,11 @@ Every push also builds both Windows versions on GitHub Actions. Download them fr
 Both apps can check what they see without changing anything:
 
 ```bash
-"/Applications/Open Display.app/Contents/MacOS/Open Display" --selftest
+"/Applications/Display.app/Contents/MacOS/Display" --selftest
 ```
 
 ```bash
-OpenDisplay.exe --selftest
+Display.exe --selftest
 ```
 
 The Windows report also goes to `%LOCALAPPDATA%\Open Display\self-test.txt`, next to `log.txt`.

@@ -11,7 +11,7 @@ public enum DayPeriod { Day, Evening, Night }
 
 /// <summary>
 /// The brightness that suits the time of day, shown as a mark on the Brightness slider.
-/// Open Display moves each display to it once when a period starts; after that the slider is
+/// The app moves each display to it once when a period starts; after that the slider is
 /// the person's until the next period. The same as the macOS version.
 /// </summary>
 public readonly record struct BrightnessSuggestion(DayPeriod Period)

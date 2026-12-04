@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws Open Display's Windows icons from the same geometry as the macOS app icon.
+"""Draws Display's Windows icons from the same geometry as the macOS app icon.
 
     python3 windows/tools/make_icons.py      (needs Pillow: pip install pillow)
 

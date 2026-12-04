@@ -1,8 +1,8 @@
 name: Build
 
-# Builds and tests both versions of Open Display on every push and pull request.
+# Builds and tests both versions of Display on every push and pull request.
 # The Windows app is published as a self-contained folder for x64 and ARM64; download it
-# from the run's Artifacts and start OpenDisplay.exe (no install needed).
+# from the run's Artifacts and start Display.exe (no install needed).
 
 on:
   push:
@@ -44,20 +44,20 @@ jobs:
         run: >
           dotnet publish windows/src/OpenDisplay/OpenDisplay.csproj
           -c Release -r ${{ matrix.rid }} -p:Platform=${{ matrix.platform }} --self-contained
-          -o out/OpenDisplay
+          -o out/Display
       - name: Self-test (x64 only, changes nothing)
         if: matrix.platform == 'x64'
         shell: pwsh
         run: |
           # Runners have no real monitor, so failed checks are expected; this proves the app starts
           # and its display code runs. The report is in the log either way.
-          $p = Start-Process out/OpenDisplay/OpenDisplay.exe -ArgumentList '--selftest' -Wait -PassThru
+          $p = Start-Process out/Display/Display.exe -ArgumentList '--selftest' -Wait -PassThru
           Get-Content "$env:LOCALAPPDATA/Open Display/self-test.txt"
           "exit code $($p.ExitCode)"
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenDisplay-${{ matrix.rid }}
-          path: out/OpenDisplay
+          name: Display-${{ matrix.rid }}
+          path: out/Display
           if-no-files-found: error
 
   macos:

@@ -5,9 +5,9 @@ using OpenDisplay.Native;
 namespace OpenDisplay;
 
 /// <summary>
-/// OpenDisplay.exe             opens the panel (and starts the app if it isn't running)
-/// OpenDisplay.exe --tray      starts in the notification area only (used at sign-in)
-/// OpenDisplay.exe --selftest  checks what the app sees, changes nothing, writes a report
+/// Display.exe             opens the panel (and starts the app if it isn't running)
+/// Display.exe --tray      starts in the notification area only (used at sign-in)
+/// Display.exe --selftest  checks what the app sees, changes nothing, writes a report
 /// </summary>
 public static class Program
 {

@@ -44,10 +44,10 @@ final class AppModel: ObservableObject {
 
     let isLaptop = BuiltInDisplay.isLaptop
     private(set) var builtInID: CGDirectDisplayID?
-    /// True when Open Display switched the built-in off, so it can switch it back on.
+    /// True when the app switched the built-in off, so it can switch it back on.
     private(set) var turnedOffByUs = false
     private var knownDisplays = Set<CGDirectDisplayID>()
-    /// When Open Display last changed a display itself, so its own changes aren't taken for reconnects.
+    /// When the app last changed a display itself, so its own changes aren't taken for reconnects.
     private var lastOwnChange = Date.distantPast
     private var settleRetries = 0
     /// While the screens sleep, macOS swaps each monitor for a stand-in (" (AirPlay)", with the
@@ -59,7 +59,7 @@ final class AppModel: ObservableObject {
     private var timer: Timer?
     private var suggestionTimer: Timer?
     private var ddc: [CGDirectDisplayID: DDCChannel] = [:]
-    /// Monitors that don't take brightness over DDC, so Open Display dims them in software.
+    /// Monitors that don't take brightness over DDC, so the app dims them in software.
     private var softwareDimmed = Set<CGDirectDisplayID>()
     /// When the person last moved a Brightness slider, so a slow read doesn't jump it back.
     private var lastBrightnessChange = Date.distantPast
@@ -375,7 +375,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Moves each display to the suggested brightness once per period (from sunrise, from
-    /// sunset, and at night): the first time Open Display sees the display in that period.
+    /// sunset, and at night): the first time the app sees the display in that period.
     /// A slider moved after that keeps its level until the next period starts.
     func applySuggestion(to targets: [Display]? = nil, now: Date = .now) {
         #if DEBUG

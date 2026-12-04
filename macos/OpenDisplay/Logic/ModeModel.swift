@@ -89,7 +89,7 @@ struct ModePosition: Equatable {
     var refresh: RefreshRate
 }
 
-/// Groups a display's modes the way Open Display shows them on both platforms:
+/// Groups a display's modes the way the app shows them on both platforms:
 /// Resolution (the signal the screen gets), then Size (how big things look), then Refresh rate.
 ///
 /// On a Mac a HiDPI mode draws at twice its size and the result is scaled to the
@@ -214,7 +214,7 @@ struct ModeModel {
     }
 
     /// The mode a saved choice refers to, if the display still offers it. A choice saved
-    /// before Open Display told fixed and variable rates apart matches either kind, so it
+    /// before the app told fixed and variable rates apart matches either kind, so it
     /// keeps the current mode when that has the saved rate.
     func mode(for saved: SavedMode, current: RawMode? = nil) -> RawMode? {
         let out = PixelSize(width: saved.outputWidth, height: saved.outputHeight)

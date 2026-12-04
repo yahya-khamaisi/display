@@ -6,7 +6,7 @@ import CoreGraphics
 ///
 /// macOS builds a profile for every display from the colour data the display reports
 /// about itself (its EDID): the real red, green and blue it can show. ColorSync then
-/// converts everything on screen to it. That profile is the "factory" profile. Open Display
+/// converts everything on screen to it. That profile is the "factory" profile. The app
 /// keeps it assigned, and replaces any other profile left in the display's settings.
 enum ColorProfiles {
     struct Info: Equatable {
@@ -14,7 +14,7 @@ enum ColorProfiles {
         var current: URL?
         /// Overrides stored for the display, by profile id. Entries under ids the display
         /// doesn't have (left behind by other apps) are listed here but ColorSync ignores
-        /// them and refuses to change them, so Open Display leaves them alone.
+        /// them and refuses to change them, so the app leaves them alone.
         var custom: [String: URL]
 
         /// True when the display uses its own profile.

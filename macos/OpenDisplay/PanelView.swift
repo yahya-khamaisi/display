@@ -37,7 +37,7 @@ struct MainPage: View {
     }
 
     private var header: some View {
-        Text("Open Display")
+        Text("Display")
             .font(.system(size: 13, weight: .semibold))
             .padding(.horizontal, 4)
             .frame(height: 28)
@@ -87,7 +87,7 @@ struct MainPage: View {
             FooterButton(symbol: "display", label: "Displays Settings…") { model.openDisplaysSettings() }
             FooterButton(symbol: "gearshape", label: "Settings") { model.page = .settings }
                 .keyboardShortcut(",", modifiers: .command)
-            FooterButton(symbol: "power", label: "Quit Open Display") { NSApp.terminate(nil) }
+            FooterButton(symbol: "power", label: "Quit Display") { NSApp.terminate(nil) }
                 .keyboardShortcut("q", modifiers: .command)
         }
         .frame(height: 30)

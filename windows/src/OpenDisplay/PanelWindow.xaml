@@ -15,7 +15,7 @@
                 <StackPanel x:Name="MainPage" Spacing="8">
 
                     <Grid Height="32" Padding="4,0">
-                        <TextBlock VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Open Display" />
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Display" />
                     </Grid>
 
                     <!-- Keep or revert a resolution or refresh rate change. -->
@@ -190,7 +190,7 @@
                             <FontIcon Glyph="&#xE713;" FontSize="16" />
                         </Button>
                         <Button Style="{StaticResource SubtleButton}" Click="OnQuit"
-                                ToolTipService.ToolTip="Quit Open Display" AutomationProperties.Name="Quit Open Display">
+                                ToolTipService.ToolTip="Quit Display" AutomationProperties.Name="Quit Display">
                             <FontIcon Glyph="&#xE7E8;" FontSize="16" />
                         </Button>
                     </StackPanel>

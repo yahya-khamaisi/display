@@ -6,14 +6,14 @@ namespace OpenDisplay.Core;
 /// <summary>A mode the person chose, plus the scale, so it can be put back after a reconnect.</summary>
 public sealed record SavedMode(int Width, int Height, int RefreshHz, int ScalePercent);
 
-/// <summary>What Open Display remembers for one display, keyed by the display's stable id.</summary>
+/// <summary>What the app remembers for one display, keyed by the display's stable id.</summary>
 public sealed class DisplayPrefs
 {
     public SavedMode? Mode { get; set; }
     public bool AccurateColor { get; set; } = true;
 }
 
-/// <summary>Open Display's settings. The same keys as the macOS version's config.json.</summary>
+/// <summary>The app's settings. The same keys as the macOS version's config.json.</summary>
 public sealed class AppSettings
 {
     public Dictionary<string, DisplayPrefs> Displays { get; set; } = new();
@@ -88,7 +88,7 @@ public static class BuiltInRule
     /// <summary>
     /// The rule behind the one built-in switch, "Turn off with a monitor", the same as on macOS:
     /// with it on, the built-in is off while a monitor is connected. Once the last monitor is
-    /// unplugged, or the switch goes off, the built-in comes back on (only if Open Display
+    /// unplugged, or the switch goes off, the built-in comes back on (only if the app
     /// turned it off, and never into a closed lid).
     /// </summary>
     public static BuiltInAction Decide(bool autoOff, bool hasMonitor, bool builtInOn, bool turnedOffByUs, bool lidClosed)
