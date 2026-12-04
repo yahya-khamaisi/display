@@ -35,7 +35,6 @@ final class AppModel: ObservableObject {
     @Published var selectedTab: String = ""
     @Published var page: Page = .main
     @Published private(set) var pending: PendingChange?
-    @Published private(set) var comparing: CGDirectDisplayID?
     @Published private(set) var builtInOn = false
     @Published private(set) var lidClosed = false
     @Published private(set) var profiles: [CGDirectDisplayID: ColorProfiles.Info] = [:]
@@ -50,7 +49,10 @@ final class AppModel: ObservableObject {
     private var knownDisplays = Set<CGDirectDisplayID>()
     /// When Open Display last changed a display itself, so its own changes aren't taken for reconnects.
     private var lastOwnChange = Date.distantPast
-    private var uuidRetries = 0
+    private var settleRetries = 0
+    /// While the screens sleep, macOS swaps each monitor for a stand-in (" (AirPlay)", with the
+    /// monitor's id and no modes). Display changes then wait until the screens wake.
+    private var screensAsleep = false
     private var started = false
     private var saveWork: DispatchWorkItem?
     private var changeWork: DispatchWorkItem?
@@ -79,10 +81,20 @@ final class AppModel: ObservableObject {
             guard !flags.contains(.beginConfigurationFlag) else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.displaysChanged() } }
         }, nil)
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppModel.shared.displaysChanged() }
         }
-        // Posted once macOS has applied a profile change (Compare, Accurate Color).
+        workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppModel.shared.screensAsleep = true }
+        }
+        workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                AppModel.shared.screensAsleep = false
+                AppModel.shared.displaysChanged()
+            }
+        }
+        // Posted once macOS has applied a profile change (Accurate Color).
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppModel.shared.reapplySoftwareBrightness() }
         }
@@ -101,7 +113,6 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
-        if let id = comparing { endCompare(id) }
         if !softwareDimmed.isEmpty { Brightness.restoreSoftware() }
         // Never leave the Mac with a dark built-in screen after quitting.
         if turnedOffByUs, let id = builtInID, !BuiltInDisplay.isActive(id) { BuiltInDisplay.setEnabled(id, true) }
@@ -128,7 +139,7 @@ final class AppModel: ObservableObject {
             builtInID = BuiltInDisplay.findID(remembered: settings.builtInID)
         }
         builtInOn = list.contains(where: \.isBuiltin)
-        if !hasMissingUUID, !tabs.contains(where: { $0.id == selectedTab }) {
+        if !hasUnsettledDisplay, !tabs.contains(where: { $0.id == selectedTab }) {
             selectedTab = tabs.first(where: { !$0.isBuiltin && displays.first(where: \.isMain)?.uuid == $0.id })?.id
                 ?? tabs.last?.id ?? ""
         }
@@ -145,17 +156,19 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
-    /// Mid-change, macOS can briefly answer without a display's stable id.
-    private var hasMissingUUID: Bool { displays.contains { $0.uuid.hasPrefix("display-") } }
+    /// Mid-change, macOS can briefly list a display without its stable id or its name.
+    private var hasUnsettledDisplay: Bool { displays.contains { !$0.isSettled } }
 
     private func handleChange() {
+        guard !screensAsleep else { return }
         refresh()
-        if hasMissingUUID && uuidRetries < 6 {
-            uuidRetries += 1
+        // A waking monitor can take about three seconds to get its name back.
+        if hasUnsettledDisplay && settleRetries < 10 {
+            settleRetries += 1
             displaysChanged()
             return
         }
-        uuidRetries = 0
+        settleRetries = 0
         // Displays are tracked by their system number, which a mode change doesn't touch;
         // one that went away and came back is a reconnect.
         let now = Set(displays.map(\.id))
@@ -278,28 +291,10 @@ final class AppModel: ObservableObject {
     }
 
     func applyColorAll() {
-        for d in displays where accurate(d) && comparing != d.id {
+        for d in displays where accurate(d) {
             if profiles[d.id]?.isPinned != true { ColorProfiles.pin(d.id) }
             profiles[d.id] = ColorProfiles.info(d.id)
         }
-        reapplySoftwareBrightness()
-    }
-
-    func compare(_ d: Display, pressing: Bool) {
-        log.notice("compare pressing=\(pressing)")
-        if pressing, comparing == nil {
-            comparing = d.id
-            ColorProfiles.showUncorrected(d.id)
-            reapplySoftwareBrightness()
-        } else if !pressing, comparing == d.id {
-            endCompare(d.id)
-        }
-    }
-
-    private func endCompare(_ id: CGDirectDisplayID) {
-        comparing = nil
-        ColorProfiles.pin(id)
-        profiles[id] = ColorProfiles.info(id)
         reapplySoftwareBrightness()
     }
 
@@ -386,6 +381,8 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if CommandLine.arguments.contains("-preview") { return }   // design previews leave brightness alone
         #endif
+        // Asleep, the screens can't show it; the screens waking brings the period's level.
+        guard !screensAsleep else { return }
         let s = suggestion(at: now)
         let period = s.periodID(at: now, calendar: .current)
         for d in targets ?? displays where brightness[d.id] != nil && !d.uuid.isEmpty {

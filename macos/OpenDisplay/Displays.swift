@@ -10,9 +10,15 @@ struct Display: Identifiable, Equatable {
     var isMain: Bool
     var current: RawMode?
     var model: ModeModel
+    /// False while macOS lists the display without a name: a monitor still waking up, for a
+    /// few seconds under a temporary id.
+    var hasName = true
+
+    /// Listed with its stable id and its name: the display itself, not a moment of a change.
+    var isSettled: Bool { hasName && !uuid.hasPrefix("display-") }
 
     static func == (a: Display, b: Display) -> Bool {
-        a.id == b.id && a.uuid == b.uuid && a.name == b.name && a.isMain == b.isMain
+        a.id == b.id && a.uuid == b.uuid && a.name == b.name && a.hasName == b.hasName && a.isMain == b.isMain
             && a.current == b.current && a.model.modes == b.model.modes
     }
 
@@ -51,7 +57,8 @@ enum Displays {
 
     static func display(_ id: CGDirectDisplayID) -> Display {
         let builtin = CGDisplayIsBuiltin(id) != 0
-        let name = screen(id)?.localizedName ?? (builtin ? "Built-in Display" : "Display \(id)")
+        let screenName = screen(id)?.localizedName.trimmingCharacters(in: .whitespaces) ?? ""
+        let name = screenName.isEmpty ? (builtin ? "Built-in Display" : "Display \(id)") : screenName
         let modes: [RawMode]
         let current: RawMode?
         if let mp = MonitorPanel.modes(id) {
@@ -62,7 +69,7 @@ enum Displays {
             current = CGDisplayCopyDisplayMode(id).map(raw)
         }
         return Display(id: id, uuid: uuid(id), name: name, isBuiltin: builtin, isMain: CGDisplayIsMain(id) != 0,
-                       current: current, model: ModeModel(modes: modes))
+                       current: current, model: ModeModel(modes: modes), hasName: builtin || !screenName.isEmpty)
     }
 
     static func all() -> [Display] {

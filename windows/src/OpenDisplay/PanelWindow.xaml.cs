@@ -94,7 +94,6 @@ public sealed partial class PanelWindow : Window
         TabPicker.Loaded += (_, _) => Render();
 
         SizeSlider.ThumbToolTipValueConverter = new StopLabel(this);
-        CompareButton.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty, (_, _) => OnCompare());
         UpdateSuggestion();
         Render();
     }
@@ -386,7 +385,6 @@ public sealed partial class PanelWindow : Window
 
         bool needsSetup = on && color.Kind is ColorKind.NeedsSetup or ColorKind.Failed;
         bool warn = on && color.Kind is ColorKind.Partial or ColorKind.Failed;
-        CompareButton.Visibility = Show(on && color.Kind == ColorKind.Applied);
         SetupButton.Visibility = Show(needsSetup);
         SetupButton.Content = color.Kind == ColorKind.Failed ? "Try again" : "Set up";
         ColorWarning.Visibility = Show(warn);
@@ -461,11 +459,6 @@ public sealed partial class PanelWindow : Window
     private void OnSetUpColor(object sender, RoutedEventArgs e)
     {
         if (Selected is { } d) _model.SetAccurate(d, true);
-    }
-
-    private void OnCompare()
-    {
-        if (Selected is { } d && CompareButton.Visibility == Visibility.Visible) _model.Compare(d, CompareButton.IsPressed);
     }
 
     private void OnAutoOffToggled(object sender, RoutedEventArgs e)

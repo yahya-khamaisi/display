@@ -240,11 +240,6 @@ struct ColorModule: View {
         let on = model.accurate(display)
         Module {
             Row(title: "Accurate Color") {
-                if on {
-                    HoldButton(title: "Compare", help: "Hold to see the colors without correction") {
-                        model.compare(display, pressing: $0)
-                    }
-                }
                 Toggle("Accurate Color", isOn: Binding(get: { on }, set: { model.setAccurate(display, $0) }))
                     .toggleStyle(.switch).controlSize(.small).labelsHidden()
                     .help("Uses \(model.profileName(display)), made from the \(display.isBuiltin ? "display" : "monitor")")

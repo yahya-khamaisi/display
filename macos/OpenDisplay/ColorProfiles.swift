@@ -22,7 +22,6 @@ enum ColorProfiles {
     }
 
     private static var deviceClass: CFString { kColorSyncDisplayDeviceClass.takeUnretainedValue() }
-    private static let srgb = URL(fileURLWithPath: "/System/Library/ColorSync/Profiles/sRGB Profile.icc")
 
     private static func deviceUUID(_ id: CGDirectDisplayID) -> CFUUID? {
         CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
@@ -66,11 +65,5 @@ enum ColorProfiles {
     static func pin(_ id: CGDirectDisplayID) -> Bool {
         guard let factory = info(id)?.factory else { return false }
         return setCustom(id, [kColorSyncDeviceDefaultProfileID.takeUnretainedValue() as String: factory])
-    }
-
-    /// Shows colours without conversion (sRGB in, sent as-is) while Hold to Compare is down.
-    @discardableResult
-    static func showUncorrected(_ id: CGDirectDisplayID) -> Bool {
-        setCustom(id, [kColorSyncDeviceDefaultProfileID.takeUnretainedValue() as String: srgb])
     }
 }

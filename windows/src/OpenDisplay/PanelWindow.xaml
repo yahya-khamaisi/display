@@ -140,7 +140,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Accurate color: one row. Set up (or Try again) takes Compare's place when the profile needs installing. -->
+                    <!-- Accurate color: one row. Set up (or Try again) shows when the profile needs installing. -->
                     <Border x:Name="ColorModule" Style="{StaticResource Module}">
                         <Grid Style="{StaticResource Row}">
                             <Grid.ColumnDefinitions>
@@ -154,8 +154,6 @@
                                     <FontIcon Glyph="&#xE7BA;" FontSize="14" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                                 </Border>
                             </StackPanel>
-                            <Button x:Name="CompareButton" Grid.Column="1" Content="Compare" VerticalAlignment="Center"
-                                    ToolTipService.ToolTip="Hold to see the colors without correction" />
                             <Button x:Name="SetupButton" Grid.Column="1" Content="Set up" VerticalAlignment="Center"
                                     Style="{StaticResource AccentButtonStyle}" Click="OnSetUpColor"
                                     ToolTipService.ToolTip="Installs this display's own profile. Windows may ask for permission." />

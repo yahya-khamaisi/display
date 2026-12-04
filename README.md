@@ -11,7 +11,7 @@ Brightness, resolution, size, refresh rate and accurate colour for every display
   - On a Mac these are the HiDPI sizes: 2048 × 1152 HiDPI on a 1440p monitor, drawn at 4096 × 2304 for sharp text.
   - On Windows this is the display scale: 2560 × 1440 at 125% looks like 2048 × 1152.
 - **Resolution and refresh rate:** what the display is sent. Both are lists. A variable rate comes first when the display has one: **ProMotion** on a MacBook Pro, **Variable** (Adaptive-Sync) on a Mac monitor, **Dynamic** on Windows 11. Each change waits 15 seconds for **Keep**, then goes back by itself, so a mode the display can't show fixes itself.
-- **Accurate colour:** every display reports its real red, green, blue and white in its EDID. Open Display sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it. Hold **Compare** to see the colours without correction.
+- **Accurate colour:** every display reports its real red, green, blue and white in its EDID. Open Display sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it.
 - **Built-in display:** one switch turns a laptop's own screen off while a monitor is connected. It comes back on when the monitor is unplugged, when you switch it off, and when Open Display quits.
 - **Restore after reconnect:** puts back size, resolution, refresh rate and colour when a display reconnects.
 - **Start at login:** Open at Login on macOS, Start with Windows on Windows.

@@ -50,7 +50,6 @@ public sealed class AppModel
     public List<DisplayState> Displays { get; private set; } = [];
     public string SelectedTab { get; set; } = "";
     public PendingChange? Pending { get; private set; }
-    public string? Comparing { get; private set; }
     private readonly Dictionary<string, ColorState> _color = new();
     private readonly Dictionary<string, double> _brightness = new();
     private readonly Dictionary<string, DateTime> _brightnessSetAt = new();
@@ -92,7 +91,6 @@ public sealed class AppModel
 
     public void Stop()
     {
-        if (Comparing is { } id && Find(id) is { } d) DisplayConfig.SetAutoColor(d.Info, true);
         // Never leave the laptop with a dark built-in screen after quitting.
         if (_turnedOffByUs && BuiltIn is { Info.IsActive: false }) DisplayConfig.SetBuiltInEnabled(true);
         Save();
@@ -424,27 +422,11 @@ public sealed class AppModel
     /// <summary>Puts each display's profile back after a change. Never installs (no prompts out of the blue).</summary>
     private void ApplyColorAll()
     {
-        foreach (var d in Displays.Where(d => d.Info.IsActive && Accurate(d) && Comparing != d.Info.Id))
+        foreach (var d in Displays.Where(d => d.Info.IsActive && Accurate(d)))
         {
             if (_color.TryGetValue(d.Info.Id, out var c) && c.Kind == ColorKind.Working) continue;
             _color[d.Info.Id] = ColorProfiles.Apply(d.Info, allowInstall: false);
         }
-    }
-
-    /// <summary>Hold to compare: Windows stops converting colors for this display while it's held.</summary>
-    public void Compare(DisplayState d, bool pressing)
-    {
-        if (pressing && Comparing is null)
-        {
-            Comparing = d.Info.Id;
-            DisplayConfig.SetAutoColor(d.Info, false);
-        }
-        else if (!pressing && Comparing == d.Info.Id)
-        {
-            Comparing = null;
-            DisplayConfig.SetAutoColor(d.Info, true);
-        }
-        Changed?.Invoke();
     }
 
     // MARK: Built-in display
