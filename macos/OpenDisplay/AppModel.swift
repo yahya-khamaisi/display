@@ -65,8 +65,14 @@ final class AppModel: ObservableObject {
     private var lastBrightnessChange = Date.distantPast
     private var place: (zone: String, coordinates: Coordinates?)?
 
-    nonisolated static let settingsURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Open Display", isDirectory: true).appendingPathComponent("config.json")
+    /// ~/Library/Application Support/Display/config.json. Settings were in "Open Display"
+    /// before the app was renamed; the first start moves them.
+    nonisolated static let settingsURL: URL = {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return Folders.use(support.appendingPathComponent("Display", isDirectory: true),
+                           movingFrom: support.appendingPathComponent("Open Display", isDirectory: true))
+            .appendingPathComponent("config.json")
+    }()
 
     private init() {
         settings = AppSettings.load(from: Self.settingsURL)

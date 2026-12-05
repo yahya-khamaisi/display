@@ -8,7 +8,7 @@ namespace OpenDisplay;
 /// <summary>
 /// <c>Display.exe --selftest</c> checks what the app sees, the same checks as the macOS
 /// <c>--selftest</c>, without changing anything. The report goes to the terminal it was started
-/// from and to %LOCALAPPDATA%\Open Display\self-test.txt. Exit code 0 when every check passes.
+/// from and to %LOCALAPPDATA%\Display\self-test.txt. Exit code 0 when every check passes.
 /// </summary>
 public static class SelfTest
 {

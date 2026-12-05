@@ -28,7 +28,7 @@ Both versions have the same panel: a tab per display, then Brightness, Size, Res
 | Resolution and refresh rate | MonitorPanel, with CoreGraphics as a fallback | `ChangeDisplaySettingsEx`; Dynamic refresh rate through `SetDisplayConfig` |
 | Accurate colour | macOS's own EDID profile, kept assigned through ColorSync | The same profile built by the app, installed and made the default; automatic colour management converts every app |
 | Built-in display | `CGSConfigureDisplayEnabled` | `SetDisplayConfig`, the same switch as Win+P |
-| Settings file | `~/Library/Application Support/Open Display/config.json` | `%APPDATA%\Open Display\settings.json` |
+| Settings file | `~/Library/Application Support/Display/config.json` | `%APPDATA%\Display\settings.json` |
 
 [docs/SPEC.md](docs/SPEC.md) has every behaviour and API in detail.
 
@@ -87,7 +87,7 @@ Both apps can check what they see without changing anything:
 Display.exe --selftest
 ```
 
-The Windows report also goes to `%LOCALAPPDATA%\Open Display\self-test.txt`, next to `log.txt`.
+The Windows report also goes to `%LOCALAPPDATA%\Display\self-test.txt`, next to `log.txt`.
 
 ## Status
 

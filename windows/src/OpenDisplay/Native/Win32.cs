@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using OpenDisplay.Core;
 
 namespace OpenDisplay.Native;
 
@@ -38,11 +39,27 @@ public static class Win32
     }
 }
 
-/// <summary>A small log in %LOCALAPPDATA%\Open Display\log.txt, for finding out what went wrong on someone's PC.</summary>
+/// <summary>
+/// The app's folders: %APPDATA%\Display for settings, and %LOCALAPPDATA%\Display for the log,
+/// the self-test report and colour profiles. They were named "Open Display" before the app was
+/// renamed; the first use moves them.
+/// </summary>
+public static class AppFolders
+{
+    public static string Roaming { get; } = Prepare(Environment.SpecialFolder.ApplicationData);
+    public static string Local { get; } = Prepare(Environment.SpecialFolder.LocalApplicationData);
+
+    private static string Prepare(Environment.SpecialFolder root)
+    {
+        var parent = Environment.GetFolderPath(root);
+        return Folders.Use(Path.Combine(parent, "Display"), movingFrom: Path.Combine(parent, "Open Display"));
+    }
+}
+
+/// <summary>A small log in %LOCALAPPDATA%\Display\log.txt, for finding out what went wrong on someone's PC.</summary>
 public static class Log
 {
-    public static string Folder { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Open Display");
+    public static string Folder => AppFolders.Local;
 
     private static readonly object Gate = new();
 

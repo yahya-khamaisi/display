@@ -52,7 +52,7 @@ jobs:
           # Runners have no real monitor, so failed checks are expected; this proves the app starts
           # and its display code runs. The report is in the log either way.
           $p = Start-Process out/Display/Display.exe -ArgumentList '--selftest' -Wait -PassThru
-          Get-Content "$env:LOCALAPPDATA/Open Display/self-test.txt"
+          Get-Content "$env:LOCALAPPDATA/Display/self-test.txt"
           "exit code $($p.ExitCode)"
       - uses: actions/upload-artifact@v4
         with:

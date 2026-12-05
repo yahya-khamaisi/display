@@ -344,3 +344,69 @@ public class DaylightTests
         Assert.Equal(DayPeriod.Night, Period("22:00"));
     }
 }
+
+public sealed class FoldersTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+    private string Old => Path.Combine(_root, "Open Display");
+    private string New => Path.Combine(_root, "Display");
+
+    public FoldersTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    private static void Write(string text, string folder, string name)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, name), text);
+    }
+
+    private static string? Read(string folder, string name)
+    {
+        var path = Path.Combine(folder, name);
+        return File.Exists(path) ? File.ReadAllText(path) : null;
+    }
+
+    [Fact]
+    public void MovesTheOldFolder()
+    {
+        Write("saved", Old, "settings.json");
+        Write("icc", Path.Combine(Old, "Profiles"), "VG27AQE5A (Open Display).icc");
+        Assert.Equal(New, Folders.Use(New, movingFrom: Old));
+        Assert.Equal("saved", Read(New, "settings.json"));
+        Assert.Equal("icc", Read(Path.Combine(New, "Profiles"), "VG27AQE5A (Open Display).icc"));
+        Assert.False(Directory.Exists(Old));
+    }
+
+    [Fact]
+    public void NothingToMove()
+    {
+        Assert.Equal(New, Folders.Use(New, movingFrom: Old));
+        Assert.False(Directory.Exists(New));
+    }
+
+    [Fact]
+    public void TheNewFolderKeepsItsFilesAndGetsTheRest()
+    {
+        Write("old", Old, "settings.json");
+        Write("log", Old, "log.txt");
+        Write("new", New, "settings.json");
+        Assert.Equal(New, Folders.Use(New, movingFrom: Old));
+        Assert.Equal("new", Read(New, "settings.json"));
+        Assert.Equal("log", Read(New, "log.txt"));
+        Assert.Equal("old", Read(Old, "settings.json"));
+    }
+
+    [Fact]
+    public void AnEmptiedOldFolderIsRemoved()
+    {
+        Write("log", Old, "log.txt");
+        Write("new", New, "settings.json");
+        Folders.Use(New, movingFrom: Old);
+        Assert.Equal("log", Read(New, "log.txt"));
+        Assert.False(Directory.Exists(Old));
+    }
+}

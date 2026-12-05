@@ -63,7 +63,7 @@ public static class ColorProfiles
     public static string? Write(WinDisplay d)
     {
         if (d.Edid is null) return null;
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Open Display", "Profiles");
+        var dir = Path.Combine(AppFolders.Local, "Profiles");
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, FileName(d));
         File.WriteAllBytes(path, DisplayProfile.Build(d.Edid, d.Edid.Name ?? d.Name));

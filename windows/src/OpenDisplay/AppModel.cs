@@ -43,8 +43,7 @@ public sealed class AppModel
     public const string BuiltInTab = "builtin";
     public const int RevertSeconds = 15;
 
-    public static string SettingsPath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Open Display", "settings.json");
+    public static string SettingsPath { get; } = Path.Combine(AppFolders.Roaming, "settings.json");
 
     public AppSettings Settings { get; } = AppSettings.Load(SettingsPath);
     public List<DisplayState> Displays { get; private set; } = [];
