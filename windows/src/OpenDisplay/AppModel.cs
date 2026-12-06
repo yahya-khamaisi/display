@@ -65,6 +65,14 @@ public sealed class AppModel
     private bool _turnedOffByUs;
     private HashSet<string> _knownDisplays = [];
     private DateTime _lastOwnChange = DateTime.MinValue;
+    /// <summary>
+    /// Until then, every settled display change puts back every display's saved size and mode,
+    /// not only a reconnected one's. Set at start and when the app switches the built-in display:
+    /// at sign-in Windows (and the switch itself) can bring a monitor back at a different scale,
+    /// and those changes look like the app's own, so the reconnect rule alone skips them.
+    /// </summary>
+    private DateTime _restoreAllUntil = DateTime.MinValue;
+    private static readonly TimeSpan RestoreAllWindow = TimeSpan.FromSeconds(10);
 
     public AppModel(DispatcherQueue ui)
     {
@@ -79,7 +87,12 @@ public sealed class AppModel
         // The sign-in entry holds the program's path, which changed when OpenDisplay.exe became
         // Display.exe; starting it puts this copy's path back.
         if (StartWithWindows) StartWithWindows = true;
+        foreach (var d in Displays.Where(d => d.Info.IsActive))
+            Log.Write($"{d.Info.Name}: at start {d.Current?.Width}x{d.Current?.Height}@{d.Current?.RefreshHz}, scale {d.Scale?.Current}%, saved {Settings.Prefs(d.Info.Id).Mode}");
         ApplyBuiltInRule();
+        // The app starts at sign-in, where nothing "reconnects": put saved sizes back now, and
+        // again after the changes that follow (the built-in switch above, Windows settling).
+        RestoreAll("start");
         ApplyColorAll();
         RefreshBrightness();
         // A new period (sunrise, sunset, night) is noticed within a minute.
@@ -147,8 +160,10 @@ public sealed class AppModel
         var arrived = now.Except(_knownDisplays).ToList();
         _knownDisplays = now;
         bool ownChange = (DateTime.UtcNow - _lastOwnChange).TotalSeconds < 4;
-        Log.Write($"displays changed: {now.Count} active, {arrived.Count} arrived, own change: {ownChange}");
-        if (Settings.RestoreOnReconnect && !ownChange && Pending is null)
+        bool restoreAll = DateTime.UtcNow < _restoreAllUntil;
+        Log.Write($"displays changed: {now.Count} active, {arrived.Count} arrived, own change: {ownChange}, restore all: {restoreAll}");
+        if (restoreAll) RestoreAll("settled");
+        else if (Settings.RestoreOnReconnect && !ownChange && Pending is null)
             foreach (var id in arrived) Restore(id);
         ApplyBuiltInRule();
         ApplyColorAll();
@@ -235,7 +250,9 @@ public sealed class AppModel
     {
         if (d.Scale is not { } s || s.Current == percent) return;
         _lastOwnChange = DateTime.UtcNow;
-        if (DisplayConfig.SetScalePercent(d.Info, percent) && d.Current is { } cur)
+        bool ok = DisplayConfig.SetScalePercent(d.Info, percent);
+        Log.Write($"{d.Info.Name}: scale {s.Current}% -> {percent}%{(ok ? "" : " refused")}");
+        if (ok && d.Current is { } cur)
             Settings.Edit(d.Info.Id).Mode = new SavedMode(cur.Width, cur.Height, cur.RefreshHz, percent);
         Save();
         Refresh();
@@ -282,14 +299,42 @@ public sealed class AppModel
         Save();
     }
 
-    private void Restore(string id)
+    /// <summary>
+    /// Puts back every active display's saved size and mode, and keeps doing so for each
+    /// display change in the next few seconds.
+    /// </summary>
+    private void RestoreAll(string why)
     {
-        if (Find(id) is not { } d || Settings.Prefs(id).Mode is not { } saved) return;
+        if (!Settings.RestoreOnReconnect || Pending is not null) return;
+        _restoreAllUntil = DateTime.UtcNow + RestoreAllWindow;
+        bool changed = false;
+        foreach (var d in Displays.Where(d => d.Info.IsActive).ToList()) changed |= Restore(d.Info.Id, why);
+        if (changed) Refresh();
+    }
+
+    /// <summary>Puts back a display's saved mode and scale. True when it changed something.</summary>
+    private bool Restore(string id, string why = "reconnect")
+    {
+        if (Find(id) is not { } d || Settings.Prefs(id).Mode is not { } saved) return false;
         var mode = new DisplayMode(saved.Width, saved.Height, saved.RefreshHz);
-        _lastOwnChange = DateTime.UtcNow;
-        if (d.Current != mode && d.Model.Modes.Contains(mode)) DisplayConfig.SetMode(d.Info, mode);
-        if (d.Scale is { } s && s.Current != saved.ScalePercent && s.Allowed.Contains(saved.ScalePercent))
-            DisplayConfig.SetScalePercent(d.Info, saved.ScalePercent);
+        bool changed = false;
+        if (d.Current != mode && d.Model.Modes.Contains(mode))
+        {
+            _lastOwnChange = DateTime.UtcNow;
+            bool ok = DisplayConfig.SetMode(d.Info, mode);
+            Log.Write($"{d.Info.Name}: restore ({why}) mode {d.Current?.Width}x{d.Current?.Height}@{d.Current?.RefreshHz} -> {mode.Width}x{mode.Height}@{mode.RefreshHz}{(ok ? "" : " refused")}");
+            changed = true;
+        }
+        // A mode change can move the scale, so read it again before comparing.
+        var scale = changed ? DisplayConfig.GetScaleInfo(d.Info) : d.Scale;
+        if (scale is { } s && s.Current != saved.ScalePercent && s.Allowed.Contains(saved.ScalePercent))
+        {
+            _lastOwnChange = DateTime.UtcNow;
+            bool ok = DisplayConfig.SetScalePercent(d.Info, saved.ScalePercent);
+            Log.Write($"{d.Info.Name}: restore ({why}) scale {s.Current}% -> {saved.ScalePercent}%{(ok ? "" : " refused")}");
+            changed = true;
+        }
+        return changed;
     }
 
     // MARK: Brightness
@@ -467,6 +512,8 @@ public sealed class AppModel
             default:
                 return;
         }
+        // Switching the built-in reshapes the desktop; Windows can bring the other display back at another scale.
+        _restoreAllUntil = DateTime.UtcNow + RestoreAllWindow;
         Refresh();
     }
 

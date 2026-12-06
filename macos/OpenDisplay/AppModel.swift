@@ -49,6 +49,12 @@ final class AppModel: ObservableObject {
     private var knownDisplays = Set<CGDirectDisplayID>()
     /// When the app last changed a display itself, so its own changes aren't taken for reconnects.
     private var lastOwnChange = Date.distantPast
+    /// Until then, every settled display change puts back every display's saved mode, not only a
+    /// reconnected one's. Set at launch and when the app switches the built-in display: at login
+    /// macOS (and the switch itself) can bring a monitor back at another size, and those changes
+    /// look like the app's own, so the reconnect rule alone skips them.
+    private var restoreAllUntil = Date.distantPast
+    private static let restoreAllWindow: TimeInterval = 10
     private var settleRetries = 0
     /// While the screens sleep, macOS swaps each monitor for a stand-in (" (AirPlay)", with the
     /// monitor's id and no modes). Display changes then wait until the screens wake.
@@ -109,7 +115,14 @@ final class AppModel: ObservableObject {
         // Off at launch with a monitor connected and the rule on: the rule is why, so it
         // also brings the built-in back when the monitor goes.
         if isLaptop, builtInID != nil, !builtInOn, hasMonitor, settings.autoOffBuiltIn { turnedOffByUs = true }
+        for d in displays {
+            let mode = d.current.map { m in "\(m.width)x\(m.height)" + (m.isHiDPI ? "@2x" : "") + "@\(m.refresh)" } ?? "none"
+            log.notice("\(d.name, privacy: .public): at launch \(mode, privacy: .public)")
+        }
         applyBuiltInRule()
+        // The app opens at login, where nothing "reconnects": put saved sizes back now, and
+        // again after the changes that follow (the built-in switch above, macOS settling).
+        restoreAll("launch")
         applyColorAll()
         readBrightness(rescan: true)
         // A new period (sunrise, sunset, night) is noticed within a minute.
@@ -180,9 +193,12 @@ final class AppModel: ObservableObject {
         let now = Set(displays.map(\.id))
         let arrived = now.subtracting(knownDisplays)
         let ownChange = Date().timeIntervalSince(lastOwnChange) < 4
-        log.notice("displays changed: \(now.count) now, \(arrived.count) arrived, own change: \(ownChange)")
+        let restoreAllNow = Date() < restoreAllUntil
+        log.notice("displays changed: \(now.count) now, \(arrived.count) arrived, own change: \(ownChange), restore all: \(restoreAllNow)")
         knownDisplays = now
-        if settings.restoreOnReconnect && !ownChange && pending == nil {
+        if restoreAllNow {
+            restoreAll("settled")
+        } else if settings.restoreOnReconnect && !ownChange && pending == nil {
             for d in displays where arrived.contains(d.id) { restoreMode(d) }
         }
         applyBuiltInRule()
@@ -278,11 +294,23 @@ final class AppModel: ObservableObject {
         settings.displays[d.uuid, default: DisplayPrefs()].mode = d.model.saved(mode)
     }
 
-    private func restoreMode(_ d: Display) {
-        guard let saved = settings.prefs(d.uuid).mode, let mode = d.model.mode(for: saved, current: d.current), mode != d.current else { return }
-        log.notice("restore \(d.name, privacy: .public) -> \(mode.width)x\(mode.height)@\(mode.refresh)")
+    /// Puts back every display's saved mode, and keeps doing so for each display change in the
+    /// next few seconds.
+    private func restoreAll(_ why: String) {
+        guard settings.restoreOnReconnect, pending == nil else { return }
+        restoreAllUntil = Date().addingTimeInterval(Self.restoreAllWindow)
+        var changed = false
+        for d in displays where restoreMode(d, why: why) { changed = true }
+        if changed { refresh() }
+    }
+
+    /// Puts back a display's saved mode (resolution, HiDPI size and refresh rate). True when it changed it.
+    @discardableResult
+    private func restoreMode(_ d: Display, why: String = "reconnect") -> Bool {
+        guard let saved = settings.prefs(d.uuid).mode, let mode = d.model.mode(for: saved, current: d.current), mode != d.current else { return false }
+        log.notice("restore (\(why, privacy: .public)) \(d.name, privacy: .public) -> \(mode.width)x\(mode.height)\(mode.isHiDPI ? "@2x" : "")@\(mode.refresh)")
         lastOwnChange = Date()
-        Displays.apply(mode, to: d.id)
+        return Displays.apply(mode, to: d.id)
     }
 
     // MARK: Accurate Color
@@ -449,6 +477,8 @@ final class AppModel: ObservableObject {
         case .none:
             return
         }
+        // Switching the built-in reshapes the desktop; macOS can bring the monitor back at another size.
+        restoreAllUntil = Date().addingTimeInterval(Self.restoreAllWindow)
         refresh()
     }
 
