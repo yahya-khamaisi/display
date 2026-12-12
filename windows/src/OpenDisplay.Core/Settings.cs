@@ -93,12 +93,14 @@ public static class BuiltInRule
     /// <summary>
     /// The rule behind the one built-in switch, "Turn off with a monitor", the same as on macOS:
     /// with it on, the built-in is off while a monitor is connected. Once the last monitor is
-    /// unplugged, or the switch goes off, the built-in comes back on (only if the app
-    /// turned it off, and never into a closed lid).
+    /// unplugged, the built-in comes back on, whoever turned it off, so the laptop is never left
+    /// without a screen. When the switch goes off with a monitor still connected, it comes back
+    /// only if the app turned it off. Never into a closed lid.
     /// </summary>
     public static BuiltInAction Decide(bool autoOff, bool hasMonitor, bool builtInOn, bool turnedOffByUs, bool lidClosed)
     {
         if (autoOff && hasMonitor) return builtInOn ? BuiltInAction.TurnOff : BuiltInAction.None;
-        return !builtInOn && turnedOffByUs && !lidClosed ? BuiltInAction.TurnOn : BuiltInAction.None;
+        if (builtInOn || lidClosed) return BuiltInAction.None;
+        return !hasMonitor || turnedOffByUs ? BuiltInAction.TurnOn : BuiltInAction.None;
     }
 }

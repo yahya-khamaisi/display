@@ -97,11 +97,13 @@ struct AppSettings: Codable, Equatable {
 enum BuiltInAction: Equatable { case none, turnOff, turnOn }
 
 /// The rule behind the one built-in switch, "Turn Off With a Monitor": with it on, the
-/// built-in is off while a monitor is connected. Once the last monitor is unplugged, or
-/// the switch goes off, the built-in comes back on (only if the app turned it off,
-/// and never into a closed lid).
+/// built-in is off while a monitor is connected. Once the last monitor is unplugged, the
+/// built-in comes back on, whoever turned it off, so the Mac is never left without a screen.
+/// When the switch goes off with a monitor still connected, it comes back only if the app
+/// turned it off. Never into a closed lid.
 func builtInAction(autoOff: Bool, hasMonitor: Bool, builtInOn: Bool,
                    turnedOffByUs: Bool, lidClosed: Bool) -> BuiltInAction {
     if autoOff && hasMonitor { return builtInOn ? .turnOff : .none }
-    return !builtInOn && turnedOffByUs && !lidClosed ? .turnOn : .none
+    if builtInOn || lidClosed { return .none }
+    return !hasMonitor || turnedOffByUs ? .turnOn : .none
 }

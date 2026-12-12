@@ -208,7 +208,9 @@ public class BuiltInRuleTests
     [InlineData(false, true,  false, true,  false, BuiltInAction.TurnOn)]    // switch turned off
     [InlineData(false, true,  true,  false, false, BuiltInAction.None)]      // switch off, display on
     [InlineData(true,  false, true,  false, false, BuiltInAction.None)]      // never the only screen
-    [InlineData(true,  false, false, false, false, BuiltInAction.None)]      // someone else turned it off
+    [InlineData(true,  false, false, false, false, BuiltInAction.TurnOn)]    // last monitor unplugged, someone else turned it off
+    [InlineData(false, false, false, false, false, BuiltInAction.TurnOn)]    // no monitor, switch off: still never without a screen
+    [InlineData(false, true,  false, false, false, BuiltInAction.None)]      // someone else turned it off, monitor still there
     [InlineData(true,  false, false, true,  true,  BuiltInAction.None)]      // lid closed
     [InlineData(false, true,  false, true,  true,  BuiltInAction.None)]      // lid closed, switch off
     public void Decides(bool autoOff, bool hasMonitor, bool on, bool byUs, bool lid, BuiltInAction expected) =>

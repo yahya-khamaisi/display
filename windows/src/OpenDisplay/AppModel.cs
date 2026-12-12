@@ -515,10 +515,12 @@ public sealed class AppModel
         switch (BuiltInRule.Decide(Settings.AutoOffBuiltIn, HasMonitor, b.Info.IsActive, _turnedOffByUs, lidClosed: false))
         {
             case BuiltInAction.TurnOff:
+                Log.Write("built-in -> off (monitor connected)");
                 _lastOwnChange = DateTime.UtcNow;
                 if (DisplayConfig.SetBuiltInEnabled(false)) _turnedOffByUs = true;
                 break;
             case BuiltInAction.TurnOn:
+                Log.Write($"built-in -> on ({(HasMonitor ? "switch off" : "no monitor")})");
                 _lastOwnChange = DateTime.UtcNow;
                 if (DisplayConfig.SetBuiltInEnabled(true)) _turnedOffByUs = false;
                 break;

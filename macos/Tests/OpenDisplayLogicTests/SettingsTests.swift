@@ -77,8 +77,13 @@ final class BuiltInRuleTests: XCTestCase {
         XCTAssertEqual(action(switchOn: true, monitor: false, builtInOn: true, byUs: false), .none)
     }
 
-    func testDoesNotTouchADisplaySomeoneElseTurnedOff() {
-        XCTAssertEqual(action(switchOn: true, monitor: false, builtInOn: false, byUs: false), .none)
+    func testComesBackWhenTheLastMonitorIsUnpluggedWhoeverTurnedItOff() {
+        XCTAssertEqual(action(switchOn: true, monitor: false, builtInOn: false, byUs: false), .turnOn)
+        XCTAssertEqual(action(switchOn: false, monitor: false, builtInOn: false, byUs: false), .turnOn)
+    }
+
+    func testDoesNotTouchADisplaySomeoneElseTurnedOffWhileAMonitorIsConnected() {
+        XCTAssertEqual(action(switchOn: false, monitor: true, builtInOn: false, byUs: false), .none)
     }
 
     func testClosedLidStaysOff() {

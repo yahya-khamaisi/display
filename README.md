@@ -12,7 +12,7 @@ Brightness, resolution, size, refresh rate and accurate colour for every display
   - On Windows this is the display scale: 2560 × 1440 at 125% looks like 2048 × 1152.
 - **Resolution and refresh rate:** what the display is sent. Both are lists. A variable rate comes first when the display has one: **ProMotion** on a MacBook Pro, **Variable** (Adaptive-Sync) on a Mac monitor, **Dynamic** on Windows 11. Each change waits 15 seconds for **Keep**, then goes back by itself, so a mode the display can't show fixes itself.
 - **Accurate colour:** every display reports its real red, green, blue and white in its EDID. The app sets a profile made from those numbers as the display's profile, and the system converts every app's colours to it.
-- **Built-in display:** one switch turns a laptop's own screen off while a monitor is connected. It comes back on when the monitor is unplugged, when you switch it off, and when the app quits.
+- **Built-in display:** one switch turns a laptop's own screen off while a monitor is connected. It comes back on as soon as the last monitor is unplugged, even if something else turned it off, and when you switch it off and when the app quits.
 - **Restore after reconnect:** puts back size, resolution, refresh rate and colour when a display reconnects, and when you sign in.
 - **Start at login:** Open at Login on macOS, Start with Windows on Windows.
 
