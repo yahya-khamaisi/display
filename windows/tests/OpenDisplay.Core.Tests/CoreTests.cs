@@ -186,6 +186,16 @@ public class SettingsTests
         File.WriteAllText(path, "not json");
         Assert.True(AppSettings.Load(path).RestoreOnReconnect);
     }
+
+    [Fact]
+    public void BrightnessByTimeOfDayIsOffUnlessTurnedOn()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        File.WriteAllText(path, "{\"restoreOnReconnect\": true}");
+        Assert.False(AppSettings.Load(path).AutoBrightness);
+        new AppSettings { AutoBrightness = true }.Save(path);
+        Assert.True(AppSettings.Load(path).AutoBrightness);
+    }
 }
 
 public class BuiltInRuleTests

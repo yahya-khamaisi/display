@@ -4,7 +4,7 @@ Brightness, resolution, size, refresh rate and accurate colour for every display
 
 ## What it does
 
-- **Brightness:** a slider for each display. A small mark under it shows the level that suits the time of day: 80% by day, 50% in the evening, 30% at night, following sunrise and sunset where your time zone is. When each of those starts, the app moves every display to that level once. If you move the slider after that, your level stays until the next one starts.
+- **Brightness:** a slider for each display. A small mark under it shows the level that suits the time of day: 80% by day, 50% in the evening, 30% at night, following sunrise and sunset where your time zone is. Brightness changes only when you move it, unless you turn on **Brightness by time of day** in Settings: then, when each of those starts, the app moves every display to that level once, and a level you set after that stays until the next one starts.
   - Monitors use their own backlight setting over DDC/CI.
   - On a Mac, a monitor that doesn't answer DDC (common over HDMI) is dimmed in software instead. That can only make the picture darker, and it's undone when the app quits.
 - **Size:** how big everything looks, on a slider from larger text to more space.

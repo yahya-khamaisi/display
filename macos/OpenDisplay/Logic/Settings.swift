@@ -42,6 +42,9 @@ struct AppSettings: Codable, Equatable {
     var autoOffBuiltIn = true
     /// Put back the chosen mode and color when a display reconnects.
     var restoreOnReconnect = true
+    /// Move every display (built-in and monitors) to the suggested brightness when a new period
+    /// (day, evening, night) starts. Off unless turned on: the mark under the slider still shows it.
+    var autoBrightness = false
     /// The built-in display's id, so it can be turned back on while it's off and unlisted.
     var builtInID: UInt32?
     /// The period whose suggested brightness was last applied ("2026-12-04 evening") and the
@@ -56,6 +59,7 @@ struct AppSettings: Codable, Equatable {
         displays = try c.decodeIfPresent([String: DisplayPrefs].self, forKey: .displays) ?? [:]
         autoOffBuiltIn = try c.decodeIfPresent(Bool.self, forKey: .autoOffBuiltIn) ?? true
         restoreOnReconnect = try c.decodeIfPresent(Bool.self, forKey: .restoreOnReconnect) ?? true
+        autoBrightness = try c.decodeIfPresent(Bool.self, forKey: .autoBrightness) ?? false
         builtInID = try c.decodeIfPresent(UInt32.self, forKey: .builtInID)
         suggestedPeriod = try c.decodeIfPresent(String.self, forKey: .suggestedPeriod)
         suggestedDisplays = try c.decodeIfPresent([String].self, forKey: .suggestedDisplays) ?? []

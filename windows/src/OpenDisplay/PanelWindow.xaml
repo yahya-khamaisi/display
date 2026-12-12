@@ -228,6 +228,17 @@
                                               Toggled="OnRestoreToggled" AutomationProperties.Name="Restore after reconnect"
                                               AutomationProperties.HelpText="Puts back size, resolution, refresh rate and color when a display reconnects" />
                             </Grid>
+                            <Grid Style="{StaticResource Row}" Background="Transparent"
+                                  ToolTipService.ToolTip="Sets every display to the marked level when day, evening and night start">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Brightness by time of day" VerticalAlignment="Center" />
+                                <ToggleSwitch x:Name="AutoBrightnessToggle" Grid.Column="1" Style="{StaticResource RowToggle}"
+                                              Toggled="OnAutoBrightnessToggled" AutomationProperties.Name="Brightness by time of day"
+                                              AutomationProperties.HelpText="Sets every display to the marked level when day, evening and night start" />
+                            </Grid>
                         </StackPanel>
                     </Border>
                 </StackPanel>

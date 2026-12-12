@@ -6,12 +6,14 @@ final class SettingsTests: XCTestCase {
         let s = AppSettings()
         XCTAssertTrue(s.autoOffBuiltIn)
         XCTAssertTrue(s.restoreOnReconnect)
+        XCTAssertFalse(s.autoBrightness, "brightness by time of day is off unless turned on")
         XCTAssertTrue(s.prefs("anything").accurateColor, "accurate color is on unless turned off")
     }
 
     func testRoundTrip() throws {
         var s = AppSettings()
         s.autoOffBuiltIn = false
+        s.autoBrightness = true
         s.builtInID = 1
         s.suggestedPeriod = "2026-12-04 evening"
         s.suggestedDisplays = ["A"]
@@ -25,6 +27,7 @@ final class SettingsTests: XCTestCase {
         let json = #"{"displays":{"A":{"mode":null}}}"#.data(using: .utf8)!
         let s = try JSONDecoder().decode(AppSettings.self, from: json)
         XCTAssertTrue(s.autoOffBuiltIn)
+        XCTAssertFalse(s.autoBrightness)
         XCTAssertTrue(s.prefs("A").accurateColor)
         XCTAssertNil(s.prefs("A").brightness, "no software brightness until one is chosen")
     }

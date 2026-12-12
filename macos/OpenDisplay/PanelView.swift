@@ -257,6 +257,8 @@ struct SettingsPage: View {
             ToggleRow(title: "Open at Login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
             ToggleRow(title: "Restore After Reconnect", isOn: $model.settings.restoreOnReconnect)
                 .help("Puts back size, resolution, refresh rate and color when a display reconnects")
+            ToggleRow(title: "Brightness by Time of Day", isOn: Binding(get: { model.settings.autoBrightness }, set: { model.setAutoBrightness($0) }))
+                .help("Sets every display to the marked level when day, evening and night start")
         }
     }
 }

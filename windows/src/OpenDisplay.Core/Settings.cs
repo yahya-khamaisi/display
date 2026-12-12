@@ -22,6 +22,11 @@ public sealed class AppSettings
     /// <summary>Put back the chosen mode, scale and colour when a display reconnects.</summary>
     public bool RestoreOnReconnect { get; set; } = true;
     /// <summary>
+    /// Move every display (built-in and monitors) to the suggested brightness when a new period
+    /// (day, evening, night) starts. Off unless turned on: the mark under the slider still shows it.
+    /// </summary>
+    public bool AutoBrightness { get; set; }
+    /// <summary>
     /// The period whose suggested brightness was last applied ("2026-12-04 evening") and the
     /// displays that got it, so each display gets it once per period, across restarts too.
     /// </summary>

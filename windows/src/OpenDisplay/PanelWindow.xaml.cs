@@ -395,6 +395,7 @@ public sealed partial class PanelWindow : Window
     {
         StartupToggle.IsOn = AppModel.StartWithWindows;
         RestoreToggle.IsOn = _model.Settings.RestoreOnReconnect;
+        AutoBrightnessToggle.IsOn = _model.Settings.AutoBrightness;
     }
 
     // MARK: Main page actions
@@ -503,6 +504,11 @@ public sealed partial class PanelWindow : Window
     private void OnRestoreToggled(object sender, RoutedEventArgs e)
     {
         if (!_rendering) _model.SetRestore(RestoreToggle.IsOn);
+    }
+
+    private void OnAutoBrightnessToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_rendering) _model.SetAutoBrightness(AutoBrightnessToggle.IsOn);
     }
 
     /// <summary>Escape steps back: Revert a waiting change, leave Settings, then close the panel.</summary>

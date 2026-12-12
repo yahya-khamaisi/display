@@ -416,7 +416,7 @@ final class AppModel: ObservableObject {
         if CommandLine.arguments.contains("-preview") { return }   // design previews leave brightness alone
         #endif
         // Asleep, the screens can't show it; the screens waking brings the period's level.
-        guard !screensAsleep else { return }
+        guard settings.autoBrightness, !screensAsleep else { return }
         let s = suggestion(at: now)
         let period = s.periodID(at: now, calendar: .current)
         for d in targets ?? displays where brightness[d.id] != nil && !d.uuid.isEmpty {
@@ -483,6 +483,14 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Settings
+
+    /// Turning it on starts with the current period: every display moves to its level now,
+    /// as if the period had just started.
+    func setAutoBrightness(_ on: Bool) {
+        settings.autoBrightness = on
+        if on { settings.suggestedPeriod = nil }
+        applySuggestion()
+    }
 
     func setOpenAtLogin(_ on: Bool) {
         try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()

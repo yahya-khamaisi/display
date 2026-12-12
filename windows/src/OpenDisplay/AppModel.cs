@@ -405,6 +405,7 @@ public sealed class AppModel
     /// </summary>
     public void ApplySuggestion()
     {
+        if (!Settings.AutoBrightness) return;
         var now = DateTimeOffset.Now;
         var suggestion = Daylight.Suggestion(now, TimeZoneInfo.Local);
         string period = suggestion.PeriodId(now, TimeZoneInfo.Local);
@@ -482,6 +483,18 @@ public sealed class AppModel
     {
         Settings.RestoreOnReconnect = on;
         Save();
+    }
+
+    /// <summary>
+    /// Turning it on starts with the current period: every display moves to its level now,
+    /// as if the period had just started.
+    /// </summary>
+    public void SetAutoBrightness(bool on)
+    {
+        Settings.AutoBrightness = on;
+        if (on) Settings.SuggestedPeriod = null;
+        Save();
+        ApplySuggestion();
     }
 
     /// <summary>
